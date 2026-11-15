@@ -32,7 +32,7 @@ def _package_of(module: str) -> str:
 def _extract_imported_modules(source: str, current_module: str) -> set[str]:
     try:
         tree = ast.parse(source)
-    except SyntaxError:
+    except (SyntaxError, ValueError, RecursionError):
         return set()
 
     modules: set[str] = set()
@@ -121,24 +121,24 @@ class DependencyGraph:
 
 
 def _build_python_edges(py_snapshots: dict[str, str]) -> list[ImportEdge]:
-    module_to_file = {_path_to_module(path): path for path in py_snapshots if _path_to_module(path)}
-    module_names = set(module_to_file)
+    file_modules = {path: _path_to_module(path) for path in py_snapshots}
+    module_to_file = {module: path for path, module in file_modules.items() if module}
 
     edges: list[ImportEdge] = []
     for file_path, source in py_snapshots.items():
-        current_module = _path_to_module(file_path)
+        current_module = file_modules[file_path]
         imported = _extract_imported_modules(source, current_module)
 
         matched_targets: set[str] = set()
         for mod in imported:
             candidate = mod
             while candidate:
-                if candidate in module_names and candidate != current_module:
+                if candidate in module_to_file and candidate != current_module:
                     matched_targets.add(module_to_file[candidate])
                     break
                 candidate = _package_of(candidate)
 
-        edges.extend(ImportEdge(source=file_path, target=t) for t in matched_targets)
+        edges.extend(ImportEdge(source=file_path, target=t) for t in sorted(matched_targets))
     return edges
 
 
@@ -153,7 +153,7 @@ def _build_js_edges(js_snapshots: dict[str, str]) -> list[ImportEdge]:
             if target and target != file_path:
                 matched_targets.add(target)
 
-        edges.extend(ImportEdge(source=file_path, target=t) for t in matched_targets)
+        edges.extend(ImportEdge(source=file_path, target=t) for t in sorted(matched_targets))
     return edges
 
 
@@ -177,7 +177,7 @@ def _build_java_edges(java_snapshots: dict[str, str]) -> list[ImportEdge]:
             elif dotted_name in full_name_to_file and dotted_name != current_name:
                 matched_targets.add(full_name_to_file[dotted_name])
 
-        edges.extend(ImportEdge(source=file_path, target=t) for t in matched_targets)
+        edges.extend(ImportEdge(source=file_path, target=t) for t in sorted(matched_targets))
     return edges
 
 
@@ -224,40 +224,52 @@ def find_cyclic_groups(graph: DependencyGraph) -> list[list[str]]:
     for edge in graph.edges:
         adjacency[edge.source].append(edge.target)
 
-    index_counter = [0]
-    stack: list[str] = []
-    lowlink: dict[str, int] = {}
     index: dict[str, int] = {}
-    on_stack: dict[str, bool] = {}
+    lowlink: dict[str, int] = {}
+    on_stack: set[str] = set()
+    stack: list[str] = []
     components: list[list[str]] = []
+    counter = 0
 
-    def strongconnect(node: str) -> None:
-        index[node] = index_counter[0]
-        lowlink[node] = index_counter[0]
-        index_counter[0] += 1
-        stack.append(node)
-        on_stack[node] = True
+    for root in graph.files:
+        if root in index:
+            continue
+        index[root] = lowlink[root] = counter
+        counter += 1
+        stack.append(root)
+        on_stack.add(root)
+        work = [(root, iter(adjacency.get(root, ())))]
 
-        for neighbor in adjacency.get(node, ()):
-            if neighbor not in index:
-                strongconnect(neighbor)
-                lowlink[node] = min(lowlink[node], lowlink[neighbor])
-            elif on_stack.get(neighbor):
-                lowlink[node] = min(lowlink[node], index[neighbor])
-
-        if lowlink[node] == index[node]:
-            component = []
-            while True:
-                w = stack.pop()
-                on_stack[w] = False
-                component.append(w)
-                if w == node:
+        while work:
+            node, neighbors = work[-1]
+            descended = False
+            for neighbor in neighbors:
+                if neighbor not in index:
+                    index[neighbor] = lowlink[neighbor] = counter
+                    counter += 1
+                    stack.append(neighbor)
+                    on_stack.add(neighbor)
+                    work.append((neighbor, iter(adjacency.get(neighbor, ()))))
+                    descended = True
                     break
-            if len(component) > 1:
-                components.append(component)
+                if neighbor in on_stack:
+                    lowlink[node] = min(lowlink[node], index[neighbor])
+            if descended:
+                continue
 
-    for f in graph.files:
-        if f not in index:
-            strongconnect(f)
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                lowlink[parent] = min(lowlink[parent], lowlink[node])
+            if lowlink[node] == index[node]:
+                component = []
+                while True:
+                    w = stack.pop()
+                    on_stack.discard(w)
+                    component.append(w)
+                    if w == node:
+                        break
+                if len(component) > 1:
+                    components.append(component)
 
     return components

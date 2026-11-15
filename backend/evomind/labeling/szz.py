@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 
 import pandas as pd
 
-from evomind.ingestion.git_miner import FileCommitRecord
+from evomind.ingestion.git_miner import FileCommitRecord, parse_git_date
 
 _BLAME_HEADER_RE = re.compile(r"^([0-9a-f]{40}) \d+ (\d+)")
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
+_MAX_BLAME_RANGES = 60
 
 
 def _run_git(repo_path: str, *args: str) -> str:
@@ -26,15 +29,16 @@ def _run_git(repo_path: str, *args: str) -> str:
     return result.stdout if result.returncode == 0 and result.stdout is not None else ""
 
 
+@lru_cache(maxsize=65536)
 def _single_parent(repo_path: str, commit_hash: str) -> str | None:
     out = _run_git(repo_path, "rev-list", "--parents", "-n", "1", commit_hash).split()
     return out[1] if len(out) == 2 else None
 
 
-def _deleted_line_numbers(repo_path: str, parent: str, commit_hash: str, file_path: str) -> list[int]:
+def _deleted_line_ranges(repo_path: str, parent: str, commit_hash: str, file_path: str) -> list[tuple[int, int]]:
     diff = _run_git(repo_path, "diff", "-U0", parent, commit_hash, "--", file_path)
 
-    lines: list[int] = []
+    ranges: list[tuple[int, int]] = []
     for line in diff.splitlines():
         match = _HUNK_HEADER_RE.match(line)
         if not match:
@@ -43,31 +47,37 @@ def _deleted_line_numbers(repo_path: str, parent: str, commit_hash: str, file_pa
         old_count = int(match.group(2)) if match.group(2) is not None else 1
         if old_count == 0:
             continue
-        lines.extend(range(old_start, old_start + old_count))
-    return lines
+        ranges.append((old_start, old_start + old_count - 1))
+    return ranges
 
 
-def _blame_commits_at_lines(
-    repo_path: str, revision: str, file_path: str, line_numbers: set[int]
+def _blame_commits_in_ranges(
+    repo_path: str, revision: str, file_path: str, ranges: list[tuple[int, int]]
 ) -> set[str]:
-    if not line_numbers:
+    if not ranges:
         return set()
 
-    blame_out = _run_git(repo_path, "blame", revision, "--porcelain", "--", file_path)
-    line_to_commit: dict[int, str] = {}
+    limits = [f"-L{start},{end}" for start, end in ranges] if len(ranges) <= _MAX_BLAME_RANGES else []
+    blame_out = _run_git(repo_path, "blame", revision, "--porcelain", *limits, "--", file_path)
+    wanted = {n for start, end in ranges for n in range(start, end + 1)}
+
+    commits: set[str] = set()
     for line in blame_out.splitlines():
         match = _BLAME_HEADER_RE.match(line)
-        if match:
-            line_to_commit[int(match.group(2))] = match.group(1)
+        if match and int(match.group(2)) in wanted:
+            commits.add(match.group(1))
+    return commits
 
-    return {line_to_commit[n] for n in line_numbers if n in line_to_commit}
 
-
+@lru_cache(maxsize=65536)
 def _commit_author_date(repo_path: str, commit_hash: str) -> datetime | None:
-    out = _run_git(repo_path, "show", "-s", "--format=%aI", commit_hash).strip()
-    if not out:
+    out = _run_git(repo_path, "show", "-s", "--format=%aI|%at", commit_hash).strip()
+    if "|" not in out:
         return None
-    return datetime.fromisoformat(out).replace(tzinfo=None)
+    try:
+        return parse_git_date(*out.split("|", 1))
+    except ValueError:
+        return None
 
 
 def commit_diff_text(repo_path: str, commit_hash: str, file_path: str, context_lines: int = 3) -> str:
@@ -94,14 +104,9 @@ def trace_inducing_commits(
     if parent is None:
         return []
 
-    deleted_lines = set(_deleted_line_numbers(repo_path, parent, fix_commit_hash, file_path))
-    if not deleted_lines:
-        return []
-
-    inducing_hashes = _blame_commits_at_lines(repo_path, parent, file_path, deleted_lines)
-
+    ranges = _deleted_line_ranges(repo_path, parent, fix_commit_hash, file_path)
     results = []
-    for h in inducing_hashes:
+    for h in sorted(_blame_commits_in_ranges(repo_path, parent, file_path, ranges)):
         date = _commit_author_date(repo_path, h)
         if date is not None:
             results.append(InducingCommit(commit_hash=h, author_date=date))
@@ -121,12 +126,12 @@ def had_bug_before_cutoff(
     return False
 
 
-def refine_labels_with_szz(
+def refine_labels(
     train_df: pd.DataFrame,
     mined_records: list[FileCommitRecord],
-    repo_path: str,
     cutoff: datetime,
     horizon_end: datetime,
+    is_confirmed: Callable[[str, list[str]], bool],
 ) -> pd.DataFrame:
     if train_df.empty:
         return train_df
@@ -140,11 +145,7 @@ def refine_labels_with_szz(
         if rec.file_path in positive_files and rec.is_bug_fix and cutoff < rec.author_date <= horizon_end:
             fixes_by_file.setdefault(rec.file_path, []).append(rec.commit_hash)
 
-    confirmed = {
-        file_path
-        for file_path, fix_hashes in fixes_by_file.items()
-        if had_bug_before_cutoff(repo_path, file_path, fix_hashes, cutoff)
-    }
+    confirmed = {file_path for file_path, fix_hashes in fixes_by_file.items() if is_confirmed(file_path, fix_hashes)}
 
     refined = train_df.copy()
     still_positive = refined["is_bug_prone"] == 1
@@ -152,3 +153,19 @@ def refine_labels_with_szz(
         refined.loc[still_positive, "file_path"].isin(confirmed).astype(int)
     )
     return refined
+
+
+def refine_labels_with_szz(
+    train_df: pd.DataFrame,
+    mined_records: list[FileCommitRecord],
+    repo_path: str,
+    cutoff: datetime,
+    horizon_end: datetime,
+) -> pd.DataFrame:
+    return refine_labels(
+        train_df,
+        mined_records,
+        cutoff,
+        horizon_end,
+        lambda file_path, fix_hashes: had_bug_before_cutoff(repo_path, file_path, fix_hashes, cutoff),
+    )

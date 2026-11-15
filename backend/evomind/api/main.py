@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.request
 from collections import deque
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -47,30 +48,39 @@ def _validate_repo_arg(repo: str) -> None:
     if resolved_root != resolved_repo and resolved_root not in resolved_repo.parents:
         raise ValueError(f"'{repo}' is outside the allowed local repo root ({resolved_root}).")
 
-_last_result: dict[str, PipelineResult] = {}
-_result_meta: dict[str, tuple[float, tuple]] = {}
+
+DEFAULT_HORIZON_DAYS = 365
+DEFAULT_TRAIN_FRACTION = 0.65
+DEFAULT_PARAMS = (DEFAULT_HORIZON_DAYS, DEFAULT_TRAIN_FRACTION, False)
 MAX_REMEMBERED = 6
 RECENT_SECONDS = 6 * 60 * 60
 PUBLIC = os.environ.get("EVOMIND_PUBLIC") == "1"
 MAX_REPO_MB = int(os.environ.get("EVOMIND_MAX_REPO_MB", "400"))
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+_last_result: dict[str, PipelineResult] = {}
+_result_meta: dict[str, tuple[float, tuple]] = {}
+_cache_lock = threading.Lock()
 _queue_cond = threading.Condition()
 _queue_line: list = []
 
 
 def _remember(repo: str, result: PipelineResult, params: tuple) -> None:
-    _last_result.pop(repo, None)
-    _last_result[repo] = result
-    _result_meta[repo] = (time.time(), params)
-    while len(_last_result) > MAX_REMEMBERED:
-        oldest = next(iter(_last_result))
-        _last_result.pop(oldest)
-        _result_meta.pop(oldest, None)
+    with _cache_lock:
+        _last_result.pop(repo, None)
+        _last_result[repo] = result
+        _result_meta[repo] = (time.time(), params)
+        while len(_last_result) > MAX_REMEMBERED:
+            oldest = next(iter(_last_result))
+            _last_result.pop(oldest)
+            _result_meta.pop(oldest, None)
 
 
 def _recent(repo: str, params: tuple) -> PipelineResult | None:
-    meta = _result_meta.get(repo)
-    if repo in _last_result and meta and meta[1] == params and time.time() - meta[0] < RECENT_SECONDS:
-        return _last_result[repo]
+    with _cache_lock:
+        meta = _result_meta.get(repo)
+        if repo in _last_result and meta and meta[1] == params and time.time() - meta[0] < RECENT_SECONDS:
+            return _last_result[repo]
     return None
 
 
@@ -112,6 +122,7 @@ def _check_public_limits(repo: str) -> None:
             "Run EvoMind locally to analyse it."
         )
 
+
 app = FastAPI(
     title="EvoMind API",
     description="AI-powered software evolution intelligence: predictive bug-proneness, "
@@ -131,8 +142,8 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 class AnalyzeRequest(BaseModel):
     repo: str = Field(..., description="Local path or Git URL, e.g. https://github.com/pallets/flask")
-    horizon_days: int = Field(365, ge=30, le=1825, description="Future window used to label bug-proneness during training")
-    train_fraction: float = Field(0.65, gt=0.1, lt=0.95, description="Fraction of history used before the training cutoff")
+    horizon_days: int = Field(DEFAULT_HORIZON_DAYS, ge=30, le=1825, description="Future window used to label bug-proneness during training")
+    train_fraction: float = Field(DEFAULT_TRAIN_FRACTION, gt=0.1, lt=0.95, description="Fraction of history used before the training cutoff")
     top_n: int = Field(25, ge=1, le=500, description="Number of highest-risk files to return")
     use_llm_szz: bool = Field(
         False,
@@ -314,150 +325,112 @@ def _build_analyze_response(result: PipelineResult, top_n: int) -> AnalyzeRespon
     )
 
 
+def _run_analysis(
+    repo: str,
+    horizon_days: int,
+    train_fraction: float,
+    use_llm_szz: bool,
+    emit: Callable[[str, str], None] = lambda kind, message: None,
+) -> PipelineResult:
+    params = (horizon_days, train_fraction, use_llm_szz)
+    cached = _recent(repo, params)
+    if cached is not None:
+        emit("progress", "Using a recent analysis of this repository…")
+        return cached
+
+    _validate_repo_arg(repo)
+    _check_public_limits(repo)
+    with _turn(lambda message: emit("queue", message)):
+        cached = _recent(repo, params)
+        if cached is not None:
+            emit("progress", "Using the analysis that just finished…")
+            return cached
+        result = run_pipeline(
+            repo=repo,
+            horizon_days=horizon_days,
+            train_fraction=train_fraction,
+            on_progress=lambda message: emit("progress", message),
+            use_llm_szz=use_llm_szz,
+        )
+    _remember(repo, result, params)
+    return result
+
+
 @app.post("/analyze", response_model=AnalyzeResponse)
 def analyze(req: AnalyzeRequest) -> AnalyzeResponse:
-    params = (req.horizon_days, req.train_fraction, req.use_llm_szz)
-    result = _recent(req.repo, params)
-    if result is None:
-        try:
-            _validate_repo_arg(req.repo)
-            _check_public_limits(req.repo)
-            with _turn():
-                result = run_pipeline(
-                    repo=req.repo,
-                    horizon_days=req.horizon_days,
-                    train_fraction=req.train_fraction,
-                    use_llm_szz=req.use_llm_szz,
-                )
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        _remember(req.repo, result, params)
-
+    try:
+        result = _run_analysis(req.repo, req.horizon_days, req.train_fraction, req.use_llm_szz)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _build_analyze_response(result, req.top_n)
 
 
-def _sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+def _sse(event: str, data: dict | BaseModel) -> str:
+    body = data.model_dump_json() if isinstance(data, BaseModel) else json.dumps(data)
+    return f"event: {event}\ndata: {body}\n\n"
+
+
+def _stream_job(job: Callable[[Callable[[str, str], None]], BaseModel]) -> StreamingResponse:
+    def generate() -> Iterator[str]:
+        events: queue.Queue = queue.Queue()
+
+        def worker() -> None:
+            try:
+                events.put(("result", job(lambda kind, message: events.put((kind, {"message": message})))))
+            except ValueError as exc:
+                events.put(("error", {"status": 422, "detail": str(exc)}))
+            except Exception as exc:
+                events.put(("error", {"status": 500, "detail": f"Unexpected error: {exc}"}))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+        while True:
+            kind, payload = events.get()
+            yield _sse(kind, payload)
+            if kind in ("result", "error"):
+                break
+
+    return StreamingResponse(generate(), media_type="text/event-stream", headers=STREAM_HEADERS)
 
 
 @app.get("/analyze/stream")
 def analyze_stream(
     repo: str,
-    horizon_days: int = 365,
-    train_fraction: float = 0.65,
+    horizon_days: int = DEFAULT_HORIZON_DAYS,
+    train_fraction: float = DEFAULT_TRAIN_FRACTION,
     top_n: int = 25,
     use_llm_szz: bool = False,
 ) -> StreamingResponse:
+    def job(emit: Callable[[str, str], None]) -> AnalyzeResponse:
+        result = _run_analysis(repo, horizon_days, train_fraction, use_llm_szz, emit)
+        return _build_analyze_response(result, top_n)
 
-    def generate() -> Iterator[str]:
-        events: queue.Queue = queue.Queue()
-        outcome: dict = {}
+    return _stream_job(job)
 
-        def worker() -> None:
-            try:
-                params = (horizon_days, train_fraction, use_llm_szz)
-                cached = _recent(repo, params)
-                if cached is not None:
-                    events.put(("progress", "Using a recent analysis of this repository…"))
-                    outcome["result"] = cached
-                    return
-                _validate_repo_arg(repo)
-                _check_public_limits(repo)
-                with _turn(lambda message: events.put(("queue", message))):
-                    result = run_pipeline(
-                        repo=repo,
-                        horizon_days=horizon_days,
-                        train_fraction=train_fraction,
-                        on_progress=lambda message: events.put(("progress", message)),
-                        use_llm_szz=use_llm_szz,
-                    )
-                outcome["result"] = result
-                outcome["params"] = params
-            except ValueError as exc:
-                outcome["error"] = (422, str(exc))
-            except Exception as exc:
-                outcome["error"] = (500, f"Unexpected error: {exc}")
-            finally:
-                events.put(("finished", None))
 
-        threading.Thread(target=worker, daemon=True).start()
-
-        while True:
-            kind, payload = events.get()
-            if kind in ("progress", "queue"):
-                yield _sse(kind, {"message": payload})
-            else:
-                break
-
-        if "error" in outcome:
-            status, detail = outcome["error"]
-            yield _sse("error", {"status": status, "detail": detail})
-            return
-
-        result = outcome["result"]
-        if "params" in outcome:
-            _remember(repo, result, outcome["params"])
-        response = _build_analyze_response(result, top_n)
-        yield _sse("result", response.model_dump())
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+def _finite_or_zero(value: float) -> float:
+    return value if value == value else 0.0
 
 
 @app.get("/rolling-origin/stream")
 def rolling_origin_stream(
     repo: str,
-    horizon_days: int = 365,
+    horizon_days: int = DEFAULT_HORIZON_DAYS,
     cutoffs: list[float] = Query(default=[0.5, 0.65, 0.8]),
 ) -> StreamingResponse:
     fractions = tuple(cutoffs)
 
-    def generate() -> Iterator[str]:
-        events: queue.Queue = queue.Queue()
-        outcome: dict = {}
-
-        def worker() -> None:
-            try:
-                _validate_repo_arg(repo)
-                _check_public_limits(repo)
-                with _turn(lambda message: events.put(("progress", message))):
-                    result = run_rolling_origin_evaluation(
-                        repo=repo,
-                        horizon_days=horizon_days,
-                        cutoff_fractions=fractions,
-                        on_progress=lambda message: events.put(("progress", message)),
-                    )
-                outcome["result"] = result
-            except ValueError as exc:
-                outcome["error"] = (422, str(exc))
-            except Exception as exc:
-                outcome["error"] = (500, f"Unexpected error: {exc}")
-            finally:
-                events.put(("finished", None))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-        while True:
-            kind, payload = events.get()
-            if kind in ("progress", "queue"):
-                yield _sse(kind, {"message": payload})
-            else:
-                break
-
-        if "error" in outcome:
-            status, detail = outcome["error"]
-            yield _sse("error", {"status": status, "detail": detail})
-            return
-
-        result = outcome["result"]
-        summary = {
-            model: {k: (v if v == v else 0.0) for k, v in stats.items()}
-            for model, stats in result.summary().items()
-        }
-        response = RollingOriginResponse(
+    def job(emit: Callable[[str, str], None]) -> RollingOriginResponse:
+        _validate_repo_arg(repo)
+        _check_public_limits(repo)
+        with _turn(lambda message: emit("progress", message)):
+            result = run_rolling_origin_evaluation(
+                repo=repo,
+                horizon_days=horizon_days,
+                cutoff_fractions=fractions,
+                on_progress=lambda message: emit("progress", message),
+            )
+        return RollingOriginResponse(
             repo=repo,
             horizon_days=horizon_days,
             cutoff_fractions=list(fractions),
@@ -471,15 +444,13 @@ def rolling_origin_stream(
                 )
                 for f in result.folds
             ],
-            summary=summary,
+            summary={
+                model: {k: _finite_or_zero(v) for k, v in stats.items()}
+                for model, stats in result.summary().items()
+            },
         )
-        yield _sse("result", response.model_dump())
 
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    return _stream_job(job)
 
 
 @app.post("/recommend", response_model=RecommendResponse)
@@ -530,10 +501,7 @@ def recommend(req: RecommendRequest) -> RecommendResponse:
     )
 
 
-ANALYSIS_TTL_SECONDS = 6 * 60 * 60
 PR_ACTIONS = {"opened", "synchronize", "reopened", "ready_for_review"}
-_analysis_cache: dict[str, tuple[float, PipelineResult]] = {}
-_analysis_lock = threading.Lock()
 _webhook_log: deque = deque(maxlen=20)
 
 
@@ -542,23 +510,33 @@ def _canonical(repo: str) -> str:
     return f"https://github.com/{owner}/{name}".lower()
 
 
+def _remembered_for(key: str) -> PipelineResult | None:
+    with _cache_lock:
+        remembered = list(_last_result.items())
+    for cached_repo, result in reversed(remembered):
+        try:
+            if _canonical(cached_repo) == key:
+                return result
+        except ValueError:
+            continue
+    return None
+
+
 def _analysis_for(repo: str) -> PipelineResult:
     key = _canonical(repo)
-    with _analysis_lock:
-        for cached_repo, result in _last_result.items():
-            try:
-                if _canonical(cached_repo) == key:
-                    return result
-            except ValueError:
-                continue
-        hit = _analysis_cache.get(key)
-        if hit and time.time() - hit[0] < ANALYSIS_TTL_SECONDS:
-            return hit[1]
-        owner, name = parse_repo(repo)
-        with _turn():
-            result = run_pipeline(f"https://github.com/{owner}/{name}")
-        _analysis_cache[key] = (time.time(), result)
+    result = _remembered_for(key)
+    if result is not None:
         return result
+
+    owner, name = parse_repo(repo)
+    url = f"https://github.com/{owner}/{name}"
+    _check_public_limits(url)
+    with _turn():
+        result = _remembered_for(key)
+        if result is None:
+            result = run_pipeline(url)
+            _remember(url, result, DEFAULT_PARAMS)
+    return result
 
 
 def _check_pull_request(repo: str, number: int, post_comment: bool) -> dict:

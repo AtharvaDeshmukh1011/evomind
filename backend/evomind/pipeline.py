@@ -45,6 +45,9 @@ class PipelineResult:
     history_end: str | None = None
 
 
+MIN_TRAINING_FILES = 20
+MIN_FILES_PER_CLASS = 2
+
 UNSUPPORTED_LANGUAGES = {
     ".ex": "Elixir", ".exs": "Elixir", ".hs": "Haskell", ".lhs": "Haskell", ".clj": "Clojure",
     ".cljs": "ClojureScript", ".ml": "OCaml", ".mli": "OCaml", ".fs": "F#", ".fsx": "F#",
@@ -121,8 +124,8 @@ def run_pipeline(
         if on_progress is not None:
             on_progress(message)
 
+    report_progress("Cloning repository…")
     with local_repo_path(repo) as path:
-        report_progress("Cloning repository…")
         start, end = commit_date_range(path)
         cutoff = start + (end - start) * train_fraction
         horizon_end = cutoff + timedelta(days=horizon_days)
@@ -171,15 +174,20 @@ def run_pipeline(
             if commit is not None:
                 trend_history.append((when, read_files_at_commit(path, commit)))
 
-    if train_df.empty:
-        raise ValueError(_no_analysable_files_message(repo, mined, cutoff))
-
-    if len(train_df) < 20:
+    if len(train_df) < MIN_TRAINING_FILES:
         raise ValueError(
             f"'{repo}' had only {len(train_df)} source files at the training cutoff; EvoMind needs "
-            "at least 20 to learn from. Try a larger repository, or a later train fraction such as 0.8."
+            f"at least {MIN_TRAINING_FILES} to learn from. Try a larger repository, or a later train fraction such as 0.8."
         )
-    if train_df["is_bug_prone"].nunique() < 2:
+    label_counts = train_df["is_bug_prone"].value_counts()
+    if len(label_counts) == 2 and label_counts.min() < MIN_FILES_PER_CLASS:
+        rare = "needed a bug fix" if label_counts.idxmin() == 1 else "stayed free of bug fixes"
+        raise ValueError(
+            f"Only {label_counts.min()} of the {len(train_df)} files {rare} in the {horizon_days} days after "
+            f"the training cutoff; EvoMind needs at least {MIN_FILES_PER_CLASS} of each kind to train and test a "
+            "model. Try a different horizon or train fraction."
+        )
+    if len(label_counts) < 2:
         if train_df["is_bug_prone"].iloc[0]:
             raise ValueError(
                 f"All {len(train_df)} files needed a bug fix in the {horizon_days} days after the "

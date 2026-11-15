@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from datetime import datetime
 
 import groq
 import pandas as pd
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from evomind.ingestion.git_miner import FileCommitRecord
-from evomind.labeling.szz import commit_diff_text, commit_message, trace_inducing_commits
+from evomind.labeling.szz import commit_diff_text, commit_message, refine_labels, trace_inducing_commits
+from evomind.llm.client import LLMError, ask_for_json
 
-MODEL = "openai/gpt-oss-120b"
 MAX_DIFF_CHARS = 4000
 
 SYSTEM_PROMPT = (
@@ -62,20 +61,6 @@ CANDIDATE commit's diff (message: "{candidate_message}"):
 Is the CANDIDATE a plausible genuine bug-inducing change for this fix?"""
 
 
-def _parse_assessment(text: str) -> InducingAssessment:
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text.startswith("json"):
-            text = text[4:]
-        text = text.strip()
-
-    try:
-        data = json.loads(text)
-        return InducingAssessment.model_validate(data)
-    except (json.JSONDecodeError, ValidationError) as exc:
-        raise LLMSZZError(f"Could not parse the model's response as JSON: {exc}") from exc
-
-
 def assess_candidate(
     file_path: str,
     fix_diff: str,
@@ -84,30 +69,10 @@ def assess_candidate(
     client: groq.Groq | None = None,
 ) -> InducingAssessment:
     prompt = _build_prompt(file_path, fix_diff, candidate_diff, candidate_message)
-
     try:
-        client = client or groq.Groq()
-        response = client.chat.completions.create(
-            model=MODEL,
-            max_tokens=512,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-        )
-    except groq.AuthenticationError as exc:
-        raise LLMSZZError("Groq API key missing or invalid — set GROQ_API_KEY.") from exc
-    except groq.RateLimitError as exc:
-        raise LLMSZZError("Rate limited by the Groq API — try again shortly.") from exc
-    except groq.APIStatusError as exc:
-        raise LLMSZZError(f"Groq API error: {exc.message}") from exc
-    except groq.APIConnectionError as exc:
-        raise LLMSZZError("Could not reach the Groq API — check network connectivity.") from exc
-    except groq.GroqError as exc:
-        raise LLMSZZError("Groq API key missing or invalid — set GROQ_API_KEY.") from exc
-
-    text = (response.choices[0].message.content or "").strip()
-    return _parse_assessment(text)
+        return ask_for_json(SYSTEM_PROMPT, prompt, InducingAssessment, max_tokens=512, client=client)
+    except LLMError as exc:
+        raise LLMSZZError(str(exc)) from exc
 
 
 def had_bug_before_cutoff_llm_assisted(
@@ -153,27 +118,13 @@ def refine_labels_with_llm_szz(
     client: groq.Groq | None = None,
 ) -> tuple[pd.DataFrame, AssessmentStats]:
     stats = AssessmentStats()
-    if train_df.empty:
-        return train_df, stats
-
-    positive_files = set(train_df.loc[train_df["is_bug_prone"] == 1, "file_path"])
-    if not positive_files:
-        return train_df, stats
-
-    fixes_by_file: dict[str, list[str]] = {}
-    for rec in mined_records:
-        if rec.file_path in positive_files and rec.is_bug_fix and cutoff < rec.author_date <= horizon_end:
-            fixes_by_file.setdefault(rec.file_path, []).append(rec.commit_hash)
-
-    confirmed = {
-        file_path
-        for file_path, fix_hashes in fixes_by_file.items()
-        if had_bug_before_cutoff_llm_assisted(repo_path, file_path, fix_hashes, cutoff, client, stats)
-    }
-
-    refined = train_df.copy()
-    still_positive = refined["is_bug_prone"] == 1
-    refined.loc[still_positive, "is_bug_prone"] = (
-        refined.loc[still_positive, "file_path"].isin(confirmed).astype(int)
+    refined = refine_labels(
+        train_df,
+        mined_records,
+        cutoff,
+        horizon_end,
+        lambda file_path, fix_hashes: had_bug_before_cutoff_llm_assisted(
+            repo_path, file_path, fix_hashes, cutoff, client, stats
+        ),
     )
     return refined, stats

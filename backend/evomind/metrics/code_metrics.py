@@ -12,6 +12,7 @@ LIZARD_EXTENSIONS: frozenset[str] = frozenset(
     f".{ext}" for lang in lizard.languages() for ext in lang.ext
 )
 SUPPORTED_EXTENSIONS: tuple[str, ...] = tuple(sorted(LIZARD_EXTENSIONS | {".py", ".dart"}))
+_LIZARD_SUFFIXES: tuple[str, ...] = tuple(LIZARD_EXTENSIONS)
 
 _DART_NULL_SAFETY: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\?\?="), "||"),
@@ -43,7 +44,7 @@ def _compute_python_metrics(file_path: str, source: str) -> FileMetrics | None:
         blocks = cc_visit(source)
         mi = mi_visit(source, multi=True)
         halstead = h_visit(source)
-    except SyntaxError:
+    except (SyntaxError, ValueError, RecursionError):
         return None
 
     complexities = [b.complexity for b in blocks]
@@ -110,6 +111,6 @@ def compute_file_metrics(file_path: str, source: str) -> FileMetrics | None:
         return _compute_python_metrics(file_path, source)
     if file_path.endswith(".dart"):
         return _compute_dart_metrics(file_path, source)
-    if file_path.endswith(tuple(LIZARD_EXTENSIONS)):
+    if file_path.endswith(_LIZARD_SUFFIXES):
         return _compute_lizard_metrics(file_path, source)
     return None

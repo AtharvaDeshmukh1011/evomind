@@ -4,9 +4,10 @@ import json
 from typing import Literal
 
 import groq
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
-MODEL = "openai/gpt-oss-120b"
+from evomind.llm.client import LLMError, ask_for_json
+
 MAX_SOURCE_CHARS = 12000
 
 SYSTEM_PROMPT = (
@@ -67,41 +68,7 @@ def generate_recommendation(
     client: groq.Groq | None = None,
 ) -> FileRecommendation:
     prompt = _build_prompt(file_path, risk_score, metrics, source)
-
     try:
-        client = client or groq.Groq()
-        response = client.chat.completions.create(
-            model=MODEL,
-            max_tokens=4096,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-        )
-    except groq.AuthenticationError as exc:
-        raise RecommendationError("Groq API key missing or invalid — set GROQ_API_KEY.") from exc
-    except groq.RateLimitError as exc:
-        raise RecommendationError("Rate limited by the Groq API — try again shortly.") from exc
-    except groq.APIStatusError as exc:
-        raise RecommendationError(f"Groq API error: {exc.message}") from exc
-    except groq.APIConnectionError as exc:
-        raise RecommendationError("Could not reach the Groq API — check network connectivity.") from exc
-    except groq.GroqError as exc:
-        raise RecommendationError("Groq API key missing or invalid — set GROQ_API_KEY.") from exc
-
-    text = (response.choices[0].message.content or "").strip()
-    return _parse_recommendation(text)
-
-
-def _parse_recommendation(text: str) -> FileRecommendation:
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text.startswith("json"):
-            text = text[4:]
-        text = text.strip()
-
-    try:
-        data = json.loads(text)
-        return FileRecommendation.model_validate(data)
-    except (json.JSONDecodeError, ValidationError) as exc:
-        raise RecommendationError(f"Could not parse the model's response as JSON: {exc}") from exc
+        return ask_for_json(SYSTEM_PROMPT, prompt, FileRecommendation, max_tokens=4096, client=client)
+    except LLMError as exc:
+        raise RecommendationError(str(exc)) from exc

@@ -36,7 +36,7 @@ This is the online showcase. It replays saved analyses of **pallets/click**, **p
 
 ## How it works
 
-1. Mine the full commit history and pick a cutoff date partway through it.
+1. Mine the full commit history with `git log` and pick a cutoff date partway through it.
 2. Measure each file at the cutoff: churn, commits, authors, past fixes, age, size, complexity.
 3. Label files that needed a bug fix after the cutoff, refined with **SZZ** so only defects introduced before the cutoff count.
 4. Train both models on 70% of files, test on the other 30%, and keep the one with the higher ROC-AUC.

@@ -1,4 +1,4 @@
-# EvoMind backend (MVP)
+# EvoMind backend
 
 **Live demo:** [evomindai.vercel.app](https://evomindai.vercel.app) (also on [Hugging Face](https://huggingface.co/spaces/Deshmukh09/evomind)). The online demo replays saved analyses; run EvoMind locally to scan any repository.
 
@@ -6,7 +6,7 @@ Predictive bug-proneness scoring from Git history and static code metrics (with 
 
 ## What it actually does
 
-1. Clones a repo once locally (`evomind/ingestion/repo_source.py`) and mines its full commit history for process metrics (`evomind/ingestion/git_miner.py`, via [PyDriller](https://pydriller.readthedocs.io/)).
+1. Clones a repo once locally (`evomind/ingestion/repo_source.py`) and mines its full commit history for process metrics (`evomind/ingestion/git_miner.py`, one `git log --numstat` pass, which replaced an earlier PyDriller traversal that was about 150 times slower).
 2. Picks a **cutoff date** at `train_fraction` through the repo's history, and resolves the exact commit at or before it (`evomind/ingestion/tree_snapshot.py`, via `git rev-list`).
 3. Reads the *exact* file tree at that commit (and separately at `HEAD`) via `git archive`, not by replaying commit diffs chronologically (see "Why tree reads, not diff replay" below).
 4. Computes, per file, using only commits at or before the cutoff: process metrics (churn, commit count, author count, prior bug-fix count, age, recency) and static metrics (LOC, cyclomatic complexity, function count) on the file's content snapshot *as of the cutoff* (`evomind/metrics/code_metrics.py`). Python files get the fuller [radon](https://radon.readthedocs.io/)-based analysis (adds maintainability index and Halstead metrics, since it parses a real AST); every other language [lizard](https://github.com/terryyin/lizard) supports (JS/TS, Java, Go, Ruby, C/C++, C#, PHP, Rust, Kotlin, Swift, and more) gets complexity/LOC via its tokenizer, with maintainability index and Halstead metrics explicitly defaulted to 0.0 rather than guessed.
@@ -39,7 +39,7 @@ Features only ever see commits at or before the cutoff; the label only ever look
 
 ### Why SZZ instead of keyword matching
 
-"A bug-fixing commit touched this file within the horizon" sounds like a clean label, but it conflates two different things: *when the fix happened* and *when the defect was actually introduced*. A fix landing at day 40 of a 365-day horizon might be repairing a defect introduced at day 35 (genuinely predictable from cutoff-time information) or one introduced at day 38: after the cutoff a model trained "as of cutoff" could ever have existed for. The naive heuristic labels both cases identically as `is_bug_prone = 1`. SZZ (Śliwerski, Zimmermann, Zeller, 2005) resolves this by tracing each fix's diff back to whichever earlier commit last touched the corrected lines (the actual bug-inducing commit) via `git blame` on the fix's parent revision, and the label survives only if that commit is at or before the cutoff. Scope, deliberately: this refines *when* the label fires, not *which file* it fires on: in the large majority of real fixes the inducing change lives in the same file the fix touches anyway, so this doesn't relabel to a different file; it filters out temporally-invalid positives. See `evomind/labeling/szz.py`'s module docstring for the full reasoning and known SZZ limitations (merge/root commits are skipped; cosmetic "fixes" that happen to match the bug-fix keyword regex aren't special-cased). `tests/test_szz.py` covers the tracing logic against a real git repo (not mocked), including the leakage regression case directly.
+"A bug-fixing commit touched this file within the horizon" sounds like a clean label, but it conflates two different things: *when the fix happened* and *when the defect was actually introduced*. A fix landing at day 40 of a 365-day horizon might be repairing a defect introduced at day 35 (genuinely predictable from cutoff-time information) or one introduced at day 38: after the cutoff a model trained "as of cutoff" could ever have existed for. The naive heuristic labels both cases identically as `is_bug_prone = 1`. SZZ (Śliwerski, Zimmermann, Zeller, 2005) resolves this by tracing each fix's diff back to whichever earlier commit last touched the corrected lines (the actual bug-inducing commit) via `git blame` on the fix's parent revision, and the label survives only if that commit is at or before the cutoff. Scope, deliberately: this refines *when* the label fires, not *which file* it fires on: in the large majority of real fixes the inducing change lives in the same file the fix touches anyway, so this doesn't relabel to a different file; it filters out temporally-invalid positives. Known SZZ limitations apply (merge/root commits are skipped; cosmetic "fixes" that happen to match the bug-fix keyword regex aren't special-cased). `tests/test_szz.py` covers the tracing logic against a real git repo (not mocked), including the leakage regression case directly.
 
 ### LLM-assisted SZZ (opt-in)
 
@@ -67,8 +67,10 @@ On real data (Click, 3 cutoffs → 2 folds), this actually surfaces a genuine fi
 ```bash
 cd backend
 python -m venv .venv
-.venv/Scripts/python.exe -m pip install -r requirements.txt
+.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
 ```
+
+`requirements.txt` holds only what the app needs to run (it is what the Docker image installs); `requirements-dev.txt` adds pytest and httpx for the test suite.
 
 Two features are LLM-backed and optional: the ML pipeline, dashboard, and `/analyze` all work fine with no key set. Both run on **Groq** (free tier: sign up at [console.groq.com](https://console.groq.com), no card required):
 
@@ -113,9 +115,9 @@ Useful flags: `--horizon-days`, `--train-fraction`, `--out-name`, `--top-n`. Wor
 .venv/Scripts/python.exe -m uvicorn evomind.api.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/` for the dashboard (repo input, **live progress during analysis**, an opt-in "Use LLM-assisted SZZ" checkbox, model evaluation, feature importances, sortable/filterable risk ranking, architectural coupling + circular dependencies (also sortable/filterable), "AI recommendation" button per file, light and dark themes). The dashboard drives `GET /analyze/stream` (Server-Sent Events) so the ~1–3 minute wait shows real per-stage progress: "Mining commit history…", "Tracing bug-inducing commits (SZZ)…" and so on, instead of a static message; `POST /analyze` (used by `scripts/run_pipeline.py` and tests) returns the same result as one JSON blob, no streaming, for programmatic use. Both accept `use_llm_szz`. Then `POST /recommend` with `{"repo": "...", "file_path": "..."}` for one file's suggestions. Interactive API docs at `http://127.0.0.1:8000/docs`.
+Open `http://127.0.0.1:8000/` for the dashboard (repo input, **live progress during analysis**, an opt-in "Use LLM-assisted SZZ" checkbox, model evaluation, feature importances, sortable/filterable risk ranking, architectural coupling + circular dependencies (also sortable/filterable), "AI recommendation" button per file, light and dark themes). The dashboard drives `GET /analyze/stream` (Server-Sent Events) so the wait shows real per-stage progress: "Mining commit history…", "Tracing bug-inducing commits (SZZ)…" and so on, instead of a static message; `POST /analyze` returns the same result as one JSON blob, no streaming, for programmatic use. Both accept `use_llm_szz`. Then `POST /recommend` with `{"repo": "...", "file_path": "..."}` for one file's suggestions. Interactive API docs at `http://127.0.0.1:8000/docs`.
 
-**Expect roughly 1–3 minutes per analysis**: it walks the repo's full commit history once (cloning it locally first so nothing is fetched twice). Flask (~2000 commits, 94 files) takes about 90–150s; Java's Gson (207 files) took 65s in testing; smaller repos are faster. SZZ tracing adds some of that time, but it's bounded: it only traces files currently labeled positive, not every fix commit in the repo's history. Don't run concurrent `/analyze` requests against the same server: the underlying clone/mining is CPU- and I/O-heavy and multiple runs at once will make all of them slower rather than share the wait.
+**How long it takes**: the repository is cloned once and its history is read once. Click and Flask each analyse in under a minute on a laptop; Django (about 2,700 files) takes around ten minutes, most of it code metrics and SZZ tracing. SZZ is bounded: it only traces files currently labeled positive, blames only the lines each fix removed, and caches commit lookups. Analyses run one at a time: a second request waits in a queue and is told its position, and a repeat request with the same settings within 6 hours reuses the finished result instead of running again.
 
 ## Explanations, risk trends and pull-request checks
 
@@ -152,7 +154,7 @@ Use a fine-grained token restricted to your own repository, with *Pull requests:
 - **SZZ has known, literature-documented limitations**, shared by this implementation: merge and root commits are skipped (diffing against which parent, or nothing to blame, respectively); no special-casing for cosmetic/whitespace-only "fixes" or refactors that happen to match the bug-fix keyword regex; single blame pass, not the refinements later SZZ variants add (e.g. filtering out formatting-only inducing changes).
 - **Dependency graph resolves Python imports heuristically** (`_path_to_module` in `dependency_graph.py` strips a leading `src/`/`lib/` container dir, tries progressively shorter dotted-path prefixes). Works well for standard layouts; unconventional package structures may under- or over-resolve edges. (Java's resolution is exact, not heuristic: package declarations are self-describing.)
 - **Rolling-origin evaluation is opt-in, not automatic.** It's available both as a CLI script (`scripts/rolling_origin_eval.py`) and as a separate "Run rolling-origin evaluation" button in the dashboard (its own `GET /rolling-origin/stream` endpoint): but never runs as part of the main `/analyze` flow, since it repeats the expensive per-cutoff work once per fold. See the "Rolling-origin evaluation" section above for why.
-- `/recommend` caches only the *single most recent* `/analyze` result in-memory (by design: this is a one-demo-at-a-time tool, not a multi-tenant service). Analyzing a second repo evicts the first.
+- Results are kept in memory only: the last 6 analysed repositories are remembered (and reused by `/recommend` and the pull-request check), and everything is lost when the server restarts. This is a single-operator tool, not a multi-tenant service.
 - LLM recommendations use plain JSON-in-the-prompt + manual Pydantic validation rather than any SDK-specific structured-output helper, so the same pattern works unchanged if the backing model/provider ever changes.
 
 ## Security considerations

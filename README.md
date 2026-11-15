@@ -36,7 +36,7 @@ Code review time is limited, and most teams decide where to look by gut feeling.
 
 ```mermaid
 flowchart LR
-    A[Git repository] --> B[Mine commit history<br/>PyDriller]
+    A[Git repository] --> B[Mine commit history<br/>git log]
     B --> C[Pick a cutoff date]
     C --> D[Features at cutoff<br/>churn, authors, past fixes,<br/>age, LOC, complexity]
     C --> E[Labels after cutoff<br/>bug-fix commits,<br/>refined with SZZ]
@@ -48,7 +48,7 @@ flowchart LR
     I --> H
 ```
 
-1. **Mine.** The repository is cloned once and its full commit history is read with PyDriller.
+1. **Mine.** The repository is cloned once and its full commit history is read in a single `git log --numstat` pass.
 2. **Split in time.** A cutoff date is chosen partway through history. Features only see commits at or before it; labels only look after it, so the model can never peek at the fix it is meant to predict.
 3. **Measure.** For each file: process metrics (churn, commit and author counts, prior bug fixes, age, recency) and static metrics (lines of code, cyclomatic complexity, function count; maintainability and Halstead metrics for Python). Static metrics cover every language [lizard](https://github.com/terryyin/lizard) supports.
 4. **Label.** A file is bug-prone if a bug-fixing commit touches it within the horizon. **SZZ** then traces each fix back with `git blame` and keeps the label only if the defect was introduced before the cutoff. An optional LLM check (following [LLM4SZZ](https://arxiv.org/abs/2504.01404)) filters out blame false positives such as formatting passes.
@@ -78,7 +78,7 @@ Requires Python 3.12 and Git.
 git clone https://github.com/AtharvaDeshmukh1011/evomind.git
 cd evomind/backend
 python -m venv .venv
-.venv/Scripts/python.exe -m pip install -r requirements.txt   # macOS/Linux: .venv/bin/python
+.venv/Scripts/python.exe -m pip install -r requirements-dev.txt   # macOS/Linux: .venv/bin/python
 ```
 
 **Dashboard:**
@@ -87,7 +87,7 @@ python -m venv .venv
 .venv/Scripts/python.exe -m uvicorn evomind.api.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000>, paste a public repository URL and watch each stage report live. An analysis takes about 1–3 minutes (Flask: ~2,000 commits in 90–150 s). API docs are at `/docs`.
+Open <http://127.0.0.1:8000>, paste a public repository URL and watch each stage report live. A mid-sized repository such as Flask takes under a minute; Django, the largest one tested, takes about ten. API docs are at `/docs`.
 
 **Command line:**
 
@@ -110,13 +110,13 @@ GITHUB_WEBHOOK_SECRET=...   # enables POST /webhook/github
 .venv/Scripts/python.exe -m pytest tests/
 ```
 
-181 tests, including regression tests for label leakage, model selection and non-linear Git history.
+201 tests, including regression tests for label leakage, model selection and non-linear Git history. `requirements.txt` alone is enough to run the app; `requirements-dev.txt` adds the test tools.
 
 ## Tech stack
 
 | Layer | Tools |
 |---|---|
-| Mining | Git, PyDriller, `git blame` / `git archive` |
+| Mining | Git: `git log --numstat`, `git blame`, `git archive` |
 | Metrics | radon (Python), lizard (JS/TS, Java, Go, C/C++, Rust and more), `ast` + regex import parsing |
 | ML | scikit-learn (Random Forest, Logistic Regression), pandas |
 | API | FastAPI, Server-Sent Events for live progress |
@@ -136,7 +136,7 @@ backend/
     ml/             training, selection, explanations, trends, rolling-origin
     architecture/   import graph, coupling, cycles
     integrations/   GitHub PRs and webhooks
-    llm/            refactoring suggestions
+    llm/            Groq client and refactoring suggestions
     api/            FastAPI app and the dashboard (static/)
     pipeline.py     end-to-end run
   scripts/          CLI entry points
@@ -165,5 +165,9 @@ docs/               project explainer
 - SZZ: Śliwerski, Zimmermann and Zeller (2005). LLM4SZZ: Tang et al. (ISSTA 2025), [arXiv:2504.01404](https://arxiv.org/abs/2504.01404).
 - The head on the opening page is from "Infinite, 3D Head Scan" by Lee Perry-Smith (Infinite Realities), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), via the three.js examples.
 - Sound effects are CC0 recordings from [Freesound](https://freesound.org).
+
+## License
+
+[MIT](LICENSE).
 
 Built by [Atharva Deshmukh](https://github.com/AtharvaDeshmukh1011).

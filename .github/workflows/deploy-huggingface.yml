@@ -20,9 +20,7 @@ jobs:
             echo "HF_TOKEN secret or HF_SPACE variable is not set; skipping deploy."
             exit 0
           fi
-          mkdir space
-          cp -r backend/evomind/api/static space/static
-          sed 's#<head>#<head>\n<script>window.EVOMIND_STATIC = true;</script>#' backend/evomind/api/static/index.html > space/index.html
+          bash deploy/vercel/build.sh space
           cp deploy/huggingface/README.md space/
           cd space
           git init -q -b main

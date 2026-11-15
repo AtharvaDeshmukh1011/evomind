@@ -7,6 +7,9 @@ const emptyState = document.getElementById('emptyState');
 const sidebar = document.getElementById('sidebar');
 let currentRepo = null;
 let lastData = null;
+let savedOnly = false;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const arrived = new Set();
 
 const STATUS_BANDS = [
   { min: 0.66, label: 'Critical', pill: 'neg' },
@@ -33,8 +36,47 @@ function showView() {
   document.querySelectorAll('.nav-item[data-view]').forEach(a => {
     if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  sidebar.querySelector('nav').style.setProperty('--nav-i', VIEWS.indexOf(view));
   sidebar.classList.remove('open');
+  if (lastData && !document.body.classList.contains('locked')) { playArrival(view); markTitle(); }
 }
+
+const titleWrap = document.getElementById('titleWrap');
+function markTitle() {
+  requestAnimationFrame(() => titleWrap.classList.add('drawn'));
+}
+
+function playArrival(view) {
+  if (reduceMotion || arrived.has(view)) return;
+  arrived.add(view);
+  const panel = document.querySelector(`[data-view-panel="${view}"]`);
+  const targets = view === 'risk' ? [panel, document.getElementById('history')] : [panel];
+  targets.forEach(el => el.classList.add('arrive'));
+  setTimeout(() => targets.forEach(el => el.classList.remove('arrive')), 2200);
+  if (view === 'risk') countUpKpis();
+}
+
+function countUp(el, to, format, duration = 900) {
+  if (reduceMotion || !Number.isFinite(to)) return;
+  const start = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - start) / duration);
+    el.firstChild.nodeValue = format(to * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function countUpKpis() {
+  document.querySelectorAll('[data-count]').forEach(el => {
+    const digits = Number(el.dataset.digits || 0);
+    const suffix = el.dataset.suffix || '';
+    if (el.firstChild && el.firstChild.nodeType === 3) countUp(el, Number(el.dataset.count), v => v.toFixed(digits) + suffix);
+  });
+}
+document.addEventListener('evo:shown', () => {
+  if (lastData) { playArrival(currentView()); markTitle(); }
+});
 window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
   document.dispatchEvent(new CustomEvent('evo:view'));
@@ -56,11 +98,25 @@ function syncThemeLabel() {
   themeLabel.textContent = next;
   frontTheme.setAttribute('aria-label', `Switch to ${next.toLowerCase()}`);
 }
-function flipTheme() {
+function flipTheme(e) {
   const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  try { localStorage.setItem('evomind-theme', next); } catch {}
-  syncThemeLabel();
+  const apply = () => {
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('evomind-theme', next); } catch {}
+    syncThemeLabel();
+  };
+  const origin = e && e.currentTarget && e.currentTarget.getBoundingClientRect();
+  if (!document.startViewTransition || reduceMotion || !origin) { apply(); return; }
+  const x = origin.left + origin.width / 2, y = origin.top + origin.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const root = document.documentElement;
+  root.classList.add('theme-wipe');
+  const wipe = document.startViewTransition(apply);
+  wipe.ready.then(() => root.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+    { duration: 650, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
+  )).catch(() => {});
+  wipe.finished.finally(() => root.classList.remove('theme-wipe'));
 }
 document.getElementById('themeToggle').addEventListener('click', flipTheme);
 frontTheme.addEventListener('click', flipTheme);
@@ -115,6 +171,45 @@ function formatValue(v) {
 function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
+function shortPath(p, max = 30) {
+  const parts = displayPath(p).split('/');
+  return displayPath(p).length <= max || parts.length < 3 ? displayPath(p) : `…/${parts.slice(-2).join('/')}`;
+}
+function setCount(el, value, digits, suffix = '') {
+  el.textContent = value.toFixed(digits) + suffix;
+  el.dataset.count = value;
+  el.dataset.digits = digits;
+  el.dataset.suffix = suffix;
+}
+
+const tip = document.createElement('div');
+tip.className = 'tip';
+tip.setAttribute('role', 'tooltip');
+document.body.appendChild(tip);
+let tipFor = null;
+function showTip(el) {
+  tipFor = el;
+  tip.textContent = el.dataset.tip;
+  tip.classList.add('show');
+  const r = el.getBoundingClientRect();
+  const t = tip.getBoundingClientRect();
+  const x = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2));
+  const above = r.top - t.height - 8;
+  tip.style.left = `${x}px`;
+  tip.style.top = `${above < 8 ? r.bottom + 8 : above}px`;
+}
+function hideTip() {
+  tipFor = null;
+  tip.classList.remove('show');
+}
+document.addEventListener('mouseover', (e) => {
+  const el = e.target.closest('[data-tip]');
+  if (el && el !== tipFor) showTip(el);
+  else if (!el && tipFor) hideTip();
+});
+document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); });
+document.addEventListener('focusout', hideTip);
+addEventListener('scroll', hideTip, { passive: true });
 
 const progressPanel = document.getElementById('progressPanel');
 const progressSteps = document.getElementById('progressSteps');
@@ -225,6 +320,8 @@ form.addEventListener('submit', (e) => {
   results.hidden = true;
   emptyState.hidden = true;
   document.getElementById('pageTitle').textContent = repoName(repo);
+  document.title = `${repoName(repo)} · EvoMind`;
+  titleWrap.classList.remove('drawn');
   document.getElementById('pageSub').textContent = 'Analysis in progress.';
   document.getElementById('stamp').textContent = '';
   resetProgress();
@@ -248,6 +345,7 @@ form.addEventListener('submit', (e) => {
     const data = JSON.parse(ev.data);
     finishProgress();
     currentRepo = repo;
+    savedOnly = STATIC;
     render(data);
     document.dispatchEvent(new CustomEvent('evo:result', { detail: data }));
     document.getElementById('stamp').textContent = `Analysed ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
@@ -283,12 +381,15 @@ let couplingFilter = '';
 
 function renderTitle(data) {
   document.getElementById('pageTitle').textContent = repoName(data.repo || currentRepo || '');
+  document.title = `${repoName(data.repo || currentRepo || '')} · EvoMind`;
   document.getElementById('pageSub').textContent =
     `Chance that each file needs a bug fix within ${data.horizon_days} days, and why.`;
 }
 
 function render(data) {
   lastData = data;
+  arrived.clear();
+  titleWrap.classList.remove('drawn');
   emptyState.hidden = true;
   statusLine.hidden = true;
   results.hidden = false;
@@ -296,22 +397,26 @@ function render(data) {
   renderHistory(data);
 
   const top = data.top_risk_files[0];
-  document.getElementById('statTopRisk').textContent = top ? top.risk_score.toFixed(2) : '—';
+  if (top) setCount(document.getElementById('statTopRisk'), top.risk_score, 2);
+  else { document.getElementById('statTopRisk').textContent = '—'; delete document.getElementById('statTopRisk').dataset.count; }
   document.getElementById('statTopRisk').style.color = !top ? '' : top.risk_score >= 0.66 ? 'var(--negative)' : top.risk_score >= 0.5 ? 'var(--warning)' : 'var(--positive)';
-  document.getElementById('statTopRiskFile').textContent = top ? displayPath(top.file_path) : 'No files scored';
+  document.getElementById('statTopRiskFile').textContent = top ? shortPath(top.file_path).replace(/\//g, '/\u200b') : 'No files scored';
   document.getElementById('statTopRiskFile').title = top ? displayPath(top.file_path) : '';
 
   const withTrend = data.top_risk_files.filter(f => f.trend_delta !== null && f.trend_delta !== undefined);
   const rising = withTrend.filter(f => f.trend_delta > 0.02).length;
-  document.getElementById('statRising').innerHTML = withTrend.length ? `${rising}<small>of ${withTrend.length}</small>` : '—';
+  const risingEl = document.getElementById('statRising');
+  risingEl.innerHTML = withTrend.length ? `${rising}<small>of ${withTrend.length}</small>` : '—';
+  if (withTrend.length) { risingEl.dataset.count = rising; risingEl.dataset.digits = 0; risingEl.dataset.suffix = ''; } else delete risingEl.dataset.count;
   document.getElementById('statRising').style.color = rising ? 'var(--warning)' : 'var(--positive)';
   document.getElementById('statRisingSub').textContent = withTrend.length ? 'up more than 0.02 since first scored' : 'Not enough history for a trend';
 
-  document.getElementById('statPositiveRate').textContent = `${(data.training_positive_rate * 100).toFixed(1)}%`;
+  setCount(document.getElementById('statPositiveRate'), data.training_positive_rate * 100, 1, '%');
   document.getElementById('statFiles').textContent = `of ${data.training_files} files, cutoff ${fmtDate(data.cutoff)}`;
 
   const best = data.evaluation.find(r => r.model_name === data.best_model) || data.evaluation[0];
-  document.getElementById('statBestScore').textContent = best && Number.isFinite(best.roc_auc) ? best.roc_auc.toFixed(3) : 'n/a';
+  if (best && Number.isFinite(best.roc_auc)) setCount(document.getElementById('statBestScore'), best.roc_auc, 3);
+  else { document.getElementById('statBestScore').textContent = 'n/a'; delete document.getElementById('statBestScore').dataset.count; }
   document.getElementById('statBestScore').style.color = !best || !Number.isFinite(best.roc_auc) ? '' : best.roc_auc >= 0.8 ? 'var(--positive)' : best.roc_auc >= 0.7 ? 'var(--accent-2)' : 'var(--warning)';
   document.getElementById('statBestModel').textContent = MODEL_LABEL[data.best_model] || data.best_model;
 
@@ -405,8 +510,8 @@ function renderFeatureImportance(importances, kind) {
     kind ? `Feature importances, ${kind}.` : 'Feature importances from the selected model.';
   const entries = Object.entries(importances).slice(0, 8);
   const max = Math.max(...entries.map(([, v]) => v), 0.001);
-  document.getElementById('featureImportance').innerHTML = entries.length ? entries.map(([name, val]) => `
-    <div class="bar-row">
+  document.getElementById('featureImportance').innerHTML = entries.length ? entries.map(([name, val], i) => `
+    <div class="bar-row" style="--i:${i}">
       <span title="${escapeHtml(name)}">${escapeHtml(FEATURE_LABEL[name] || name)}</span>
       <span class="track"><i style="width:${Math.max(2, (val / max) * 100)}%"></i></span>
       <span class="num">${val.toFixed(3)}</span>
@@ -478,7 +583,7 @@ function renderReasons(reasons) {
   return `<ul class="reasons">${reasons.map(r => {
     const top = Math.max(1, Math.round((1 - r.percentile) * 100));
     return `<li><span>${escapeHtml(r.label)}</span><span class="v num">${formatValue(r.value)}</span>` +
-      `<span>top ${top}%</span><span class="imp num" title="If this were typical for the repository, risk would fall by ${r.impact.toFixed(3)}">+${r.impact.toFixed(2)} risk</span></li>`;
+      `<span>top ${top}%</span><span class="imp num" data-tip="If this were typical for the repository,\nrisk would fall by ${r.impact.toFixed(3)}">+${r.impact.toFixed(2)} risk</span></li>`;
   }).join('')}</ul>`;
 }
 
@@ -492,15 +597,17 @@ function renderTrend(points, delta) {
   const cls = rising ? 'up' : falling ? 'down' : 'muted';
   const line = known.map(p => `${x(p.i).toFixed(1)},${y(p.r).toFixed(1)}`).join(' ');
   const last = known[known.length - 1];
-  const tip = known.map(p => `${p.d}: ${p.r.toFixed(2)}`).join('&#10;');
+  const points6 = known.map(p => `${fmtDate(p.d)}   ${p.r.toFixed(2)}`).join('&#10;');
   const sign = delta > 0 ? '+' : delta < 0 ? '−' : '';
-  return `<span class="trend ${cls}" title="${tip}">` +
+  return `<span class="trend ${cls}" tabindex="0" data-tip="${points6}" aria-label="Risk went from ${known[0].r.toFixed(2)} to ${last.r.toFixed(2)}">` +
     `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">` +
     `<line x1="2" x2="${W - 2}" y1="${y(0.5)}" y2="${y(0.5)}" stroke="var(--border)" stroke-dasharray="2 3"/>` +
-    `<polyline points="${line}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<polyline points="${line}" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>` +
     `<circle cx="${x(last.i)}" cy="${y(last.r)}" r="2.4" fill="currentColor"/></svg>` +
     `<span class="trend-delta num">${sign}${Math.abs(delta).toFixed(2)}</span></span>`;
 }
+
+const PEN_CIRCLE = '<svg class="pen-circle" viewBox="0 0 40 36" aria-hidden="true"><path pathLength="1" d="M27 5 C 14 1, 3 9, 4 19 C 5 30, 22 35, 32 27 C 40 20, 36 7, 22 4 C 17 3, 12 5, 9 8"/></svg>';
 
 function renderRiskTable(files) {
   const tbody = document.getElementById('riskTableBody');
@@ -508,8 +615,8 @@ function renderRiskTable(files) {
     tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">${riskFilesData.length ? 'No files match that filter.' : 'No files were scored.'}</td></tr>`;
     return;
   }
-  tbody.innerHTML = files.map(f => `<tr>
-      <td class="rank n num">${f.originalRank}</td>
+  tbody.innerHTML = files.map((f, i) => `<tr style="--i:${Math.min(i, 14)}">
+      <td class="rank n num">${f.originalRank === 1 ? `<span class="penned">1${PEN_CIRCLE}</span>` : f.originalRank}</td>
       <td class="file"><div class="path">${escapeHtml(displayPath(f.file_path))}</div>${renderReasons(f.reasons)}</td>
       <td class="band">${bandPill(f.risk_score)}</td>
       <td class="n score-cell"><span class="score"><span class="meter"><i style="width:${Math.max(2, f.risk_score * 100)}%"></i></span><span class="num">${f.risk_score.toFixed(3)}</span></span></td>
@@ -527,7 +634,7 @@ function renderCoupling(files) {
     tbody.innerHTML = `<tr><td colspan="4" class="empty-cell">${coupledFilesData.length ? 'No files match that filter.' : 'No imports between files of this repository were found.'}</td></tr>`;
     return;
   }
-  tbody.innerHTML = files.map(f => `<tr>
+  tbody.innerHTML = files.map((f, i) => `<tr style="--i:${Math.min(i, 14)}">
       <td><div class="path">${escapeHtml(displayPath(f.file_path))}</div></td>
       <td class="n num">${f.afferent}</td>
       <td class="n num">${f.efferent}</td>
@@ -539,7 +646,7 @@ function renderCycles(cyclicGroups) {
   const list = document.getElementById('cyclesList');
   document.getElementById('navCycleCount').textContent = cyclicGroups && cyclicGroups.length ? cyclicGroups.length : '';
   if (cyclicGroups && cyclicGroups.length) {
-    list.innerHTML = cyclicGroups.map((group, g) => `<li class="cycle-card">
+    list.innerHTML = cyclicGroups.map((group, g) => `<li class="cycle-card" style="--i:${Math.min(g, 8)}">
         <div class="cycle-head"><h3>Loop ${g + 1}</h3><span class="pill neg">${plural(group.length, 'file')}</span></div>
         ${cycleRing(group.length)}
         <ol class="cycle-files">${group.map((f, i) => `<li data-i="${i}"><b>${i + 1}</b><span>${escapeHtml(displayPath(f))}</span></li>`).join('')}</ol>
@@ -581,18 +688,26 @@ document.getElementById('recClose').addEventListener('click', closeRecommendatio
 recModal.addEventListener('click', (e) => { if (e.target === recModal) closeRecommendation(); });
 
 function closeRecommendation() {
-  if (recModal.hidden) return;
-  recModal.hidden = true;
-  if (recReturnFocus) recReturnFocus.focus();
+  if (recModal.hidden || recModal.classList.contains('closing')) return;
+  const done = () => {
+    recModal.hidden = true;
+    recModal.classList.remove('closing');
+    if (recReturnFocus) recReturnFocus.focus();
+  };
+  if (reduceMotion) { done(); return; }
+  recModal.classList.add('closing');
+  setTimeout(done, 150);
 }
 
 const PRIORITY_PILL = { high: 'neg', medium: 'warn', low: '' };
 
 async function openRecommendation(filePath) {
-  if (STATIC) {
+  if (STATIC || savedOnly) {
     recReturnFocus = document.activeElement;
     recFilePath.textContent = displayPath(filePath);
-    recBody.innerHTML = `<p class="muted">AI recommendations need ${LIVE_ONLY}</p>`;
+    recBody.innerHTML = STATIC
+      ? `<p class="muted">AI recommendations need ${LIVE_ONLY}</p>`
+      : '<p class="muted">This is a saved analysis, so the server has no source code to show the model. Press Analyze to scan the repository again, then ask.</p>';
     recModal.hidden = false;
     document.getElementById('recClose').focus();
     return;
@@ -755,6 +870,7 @@ if (new URLSearchParams(location.search).has('sample')) {
     .then(r => r.json())
     .then(data => {
       currentRepo = data.repo;
+      savedOnly = true;
       document.getElementById('repo').value = data.repo;
       render(data);
       document.getElementById('stamp').textContent = 'Saved analysis';

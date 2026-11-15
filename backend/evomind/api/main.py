@@ -464,7 +464,7 @@ def recommend(req: RecommendRequest) -> RecommendResponse:
     if result is None:
         raise HTTPException(
             status_code=404,
-            detail="No cached analysis for this repo — call /analyze first.",
+            detail="This repository has not been analysed on this server yet. Run the analysis, then ask again.",
         )
 
     row = result.current_metrics[result.current_metrics["file_path"] == req.file_path]

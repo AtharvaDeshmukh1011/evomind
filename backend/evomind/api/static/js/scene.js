@@ -1,6 +1,6 @@
 import { reduce, clamp, smooth, flags } from './shared.js?v=1';
 import { play, loop } from './sound.js?v=2';
-import { dive, restore } from './front.js?v=6';
+import { dive, restore } from './front.js?v=7';
 const app = document.getElementById('app');
 const canvas = document.getElementById('city');
 const hero = document.getElementById('hero');
@@ -51,6 +51,7 @@ function showResults(animated) {
     setTimeout(() => app.classList.remove('rise'), 1200);
   }
   if (lenis) lenis.resize();
+  document.dispatchEvent(new CustomEvent('evo:shown'));
 }
 
 if (location.search.includes('sample')) showResults(false);

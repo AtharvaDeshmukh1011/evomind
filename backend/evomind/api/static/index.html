@@ -2,7 +2,8 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8" />
-<script>try { var t = localStorage.getItem("evomind-theme"); if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t); } catch (e) {}</script>
+<script>try { var t = localStorage.getItem("evomind-theme"); if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches) { document.documentElement.classList.add("has-intro"); setTimeout(function () { document.documentElement.classList.add("intro-go"); }, 3000); }</script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="theme-color" content="#eeeae2" />
 <title>EvoMind</title>
@@ -15,8 +16,9 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Permanent+Marker&display=swap" />
-<link rel="stylesheet" href="/static/css/app.css?v=15" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Permanent+Marker&display=block" />
+<link rel="stylesheet" href="/static/css/app.css?v=17" />
 </head>
 <body class="locked">
 <a class="skip-link" href="#sheet">Skip to content</a>
@@ -40,7 +42,7 @@
     <svg id="trail" aria-hidden="true"></svg>
     <div class="front-ui" data-lenis-prevent>
       <div class="front-copy">
-      <h1 class="front-title">What's going on inside your <span class="under">code?<svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 12 C 22 4, 48 16, 70 8 S 96 10, 98 6" /></svg></span></h1>
+      <h1 class="front-title">What's going on inside your <span class="under">code?<svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 12 C 22 4, 48 16, 70 8 S 96 10, 98 6" /></svg></span></h1>
       <p class="front-sub">EvoMind reads a repository's history and points at the files most likely to break next.</p>
       </div>
       <form class="bubble" id="introForm" autocomplete="off">
@@ -98,10 +100,10 @@
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar" aria-label="Views" data-lenis-prevent>
     <div class="brand" translate="no">
-      <span style="display:inline-flex;align-items:center;gap:8px">
+      <a href="/" aria-label="EvoMind home">
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="4" cy="16" r="2.1" fill="currentColor"/><circle cx="16" cy="4" r="2.1" fill="currentColor"/><circle cx="16" cy="16" r="2.1" stroke="currentColor" stroke-width="1.6"/><path d="M4 13.6V8a4 4 0 0 1 4-4h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         EvoMind
-      </span>
+      </a>
       <button class="btn ghost menu-toggle close" id="menuClose" type="button" aria-label="Close navigation">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
@@ -149,10 +151,10 @@
       <button class="btn ghost menu-toggle" id="menuToggle" type="button" aria-label="Open navigation" aria-controls="sidebar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <span class="mobile-brand" translate="no">
+      <a class="mobile-brand" href="/" translate="no" aria-label="EvoMind home">
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="4" cy="16" r="2.1" fill="currentColor"/><circle cx="16" cy="4" r="2.1" fill="currentColor"/><circle cx="16" cy="16" r="2.1" stroke="currentColor" stroke-width="1.6"/><path d="M4 13.6V8a4 4 0 0 1 4-4h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         EvoMind
-      </span>
+      </a>
       <form class="scope" id="analyzeForm">
         <label class="sr-only" for="repo">Repository path or Git URL</label>
         <span class="repo-wrap">
@@ -166,7 +168,7 @@
     <main class="sheet" id="sheet">
       <div class="title-row">
         <div>
-          <h1 id="pageTitle">Analyze a repository</h1>
+          <div class="title-wrap" id="titleWrap"><h1 id="pageTitle">Analyze a repository</h1><svg class="title-underline" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 7 C 16 2, 28 11, 44 6 S 72 2, 88 7 S 118 11, 134 5 S 166 3, 198 7" /></svg></div>
           <p class="sub" id="pageSub">Which files are most likely to need a bug fix next, and why.</p>
         </div>
         <span class="stamp" id="stamp"></span>
@@ -386,7 +388,7 @@
   </div>
 </div>
 
-<script src="/static/js/dashboard.js?v=10"></script>
-<script type="module" src="/static/js/scene.js?v=15"></script>
+<script src="/static/js/dashboard.js?v=12"></script>
+<script type="module" src="/static/js/scene.js?v=17"></script>
 </body>
 </html>

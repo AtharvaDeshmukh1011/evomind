@@ -70,6 +70,9 @@ document.querySelectorAll('[data-example]').forEach((b, i) => {
   b.appendChild(svg);
 });
 
+Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))])
+  .then(() => document.documentElement.classList.add('intro-go'));
+
 const dots = [0, 1, 2].map(() => {
   const c = document.createElementNS(NS, 'ellipse');
   c.setAttribute('stroke-width', '1.6');
@@ -236,6 +239,7 @@ if (!location.search.includes('sample')) {
     .then(THREE => startFigure(THREE, figCanvas, { place, still: reduce, colors, dark: isDark }))
     .then(f => {
       fig = f;
+      front.classList.add('fig-ready');
       narrow.addEventListener('change', () => f.resize());
     })
     .catch(() => {});

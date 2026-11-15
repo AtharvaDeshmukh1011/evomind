@@ -48,7 +48,7 @@ document.getElementById('menuClose').addEventListener('click', () => sidebar.cla
 
 const themeLabel = document.getElementById('themeLabel');
 function effectiveTheme() {
-  return document.documentElement.getAttribute('data-theme') || 'dark';
+  return document.documentElement.getAttribute('data-theme') || 'light';
 }
 const frontTheme = document.getElementById('frontTheme');
 function syncThemeLabel() {
@@ -380,6 +380,12 @@ function renderHistory(data) {
 }
 
 const MODEL_LABEL = { random_forest: 'Random Forest', logistic_regression_baseline: 'Logistic Regression' };
+const FEATURE_LABEL = {
+  num_commits: 'Commits', num_authors: 'Distinct authors', lines_added_total: 'Lines added', lines_removed_total: 'Lines removed',
+  churn: 'Churn', num_prior_bug_fixes: 'Past bug fixes', age_days: 'Age (days)', recency_days: 'Days since last change',
+  loc: 'Lines of code', sloc: 'Source lines', avg_cyclomatic_complexity: 'Avg complexity', max_cyclomatic_complexity: 'Max complexity',
+  function_count: 'Functions', maintainability_index: 'Maintainability', halstead_volume: 'Halstead volume', halstead_difficulty: 'Halstead difficulty',
+};
 
 function renderMetricTable(evaluation, bestModel) {
   const rows = [...evaluation].sort((a, b) => (a.model_name === bestModel ? -1 : b.model_name === bestModel ? 1 : 0));
@@ -401,7 +407,7 @@ function renderFeatureImportance(importances, kind) {
   const max = Math.max(...entries.map(([, v]) => v), 0.001);
   document.getElementById('featureImportance').innerHTML = entries.length ? entries.map(([name, val]) => `
     <div class="bar-row">
-      <span>${escapeHtml(name)}</span>
+      <span title="${escapeHtml(name)}">${escapeHtml(FEATURE_LABEL[name] || name)}</span>
       <span class="track"><i style="width:${Math.max(2, (val / max) * 100)}%"></i></span>
       <span class="num">${val.toFixed(3)}</span>
     </div>`).join('') : '<p class="muted">No importances reported.</p>';

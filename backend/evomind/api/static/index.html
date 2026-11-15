@@ -6,10 +6,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="theme-color" content="#eeeae2" />
 <title>EvoMind</title>
+<meta name="description" content="EvoMind reads a repository's Git history and ranks its files by the chance that they will need a bug fix next, with the reasons behind each score." />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="EvoMind: know which files will break next" />
+<meta property="og:description" content="Reads a repository's Git history and ranks its files by the chance that they will need a bug fix next, with the reasons behind each score." />
+<meta property="og:image" content="https://raw.githubusercontent.com/AtharvaDeshmukh1011/evomind/master/brag-output/brag.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Permanent+Marker&display=swap" />
-<link rel="stylesheet" href="/static/css/app.css?v=14" />
+<link rel="stylesheet" href="/static/css/app.css?v=15" />
 </head>
 <body class="locked">
 <a class="skip-link" href="#sheet">Skip to content</a>
@@ -171,7 +178,7 @@
         <div class="section-head">
           <div>
             <h2>Analyzing</h2>
-            <p class="meta">Cloning, mining the history and training take a few minutes on a mid-sized repository.</p>
+            <p class="meta">Cloning, mining the history and training usually take under a minute on a mid-sized repository, and several minutes on a large one.</p>
           </div>
           <span class="stamp num" id="progressElapsed">0s</span>
         </div>
@@ -193,17 +200,17 @@
           <button class="card repo-card" type="button" data-repo="https://github.com/pallets/click">
             <span class="name">pallets/click</span>
             <span class="what">Python CLI toolkit</span>
-            <span class="meta-row"><span>about three minutes</span><span class="use">Use →</span></span>
+            <span class="meta-row"><span>about a minute</span><span class="use">Use →</span></span>
           </button>
           <button class="card repo-card" type="button" data-repo="https://github.com/pallets/flask">
             <span class="name">pallets/flask</span>
             <span class="what">Python web framework</span>
-            <span class="meta-row"><span>several minutes</span><span class="use">Use →</span></span>
+            <span class="meta-row"><span>about a minute</span><span class="use">Use →</span></span>
           </button>
           <button class="card repo-card" type="button" data-repo="https://github.com/psf/requests">
             <span class="name">psf/requests</span>
             <span class="what">Python HTTP library</span>
-            <span class="meta-row"><span>several minutes</span><span class="use">Use →</span></span>
+            <span class="meta-row"><span>about a minute</span><span class="use">Use →</span></span>
           </button>
           </div>
         </div>
@@ -379,7 +386,7 @@
   </div>
 </div>
 
-<script src="/static/js/dashboard.js?v=9"></script>
+<script src="/static/js/dashboard.js?v=10"></script>
 <script type="module" src="/static/js/scene.js?v=15"></script>
 </body>
 </html>

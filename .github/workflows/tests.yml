@@ -29,3 +29,39 @@ jobs:
       - name: Build the static showcase
         working-directory: .
         run: bash deploy/vercel/build.sh site
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/Cypress
+          key: cypress-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        run: npm ci && npx cypress install
+
+      - name: Run the unit tests
+        run: npm test
+
+      - name: Run the Cypress tests
+        run: npm run e2e
+
+      - name: Keep screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-screenshots
+          path: frontend-tests/screenshots
+          if-no-files-found: ignore

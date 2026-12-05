@@ -8,3 +8,7 @@ brag-output/stills_part*.jpg
 
 explainer-output/work/
 .preview/
+
+node_modules/
+frontend-tests/screenshots/
+frontend-tests/videos/

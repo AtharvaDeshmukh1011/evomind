@@ -1,0 +1,19 @@
+{
+  "name": "evomind-frontend-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test \"frontend-tests/unit/*.test.cjs\"",
+    "build:site": "bash deploy/vercel/build.sh site",
+    "serve:site": "python -m http.server 4173 --directory site",
+    "cy:run": "cypress run",
+    "cy:open": "cypress open",
+    "e2e": "npm run build:site && start-server-and-test serve:site http://localhost:4173 cy:run"
+  },
+  "devDependencies": {
+    "cypress": "^16.5.0",
+    "start-server-and-test": "^3.0.13"
+  },
+  "allowScripts": {
+    "cypress@16.5.0": true
+  }
+}

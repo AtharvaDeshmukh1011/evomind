@@ -1,3 +1,8 @@
+const {
+  bandFor, bandPill, escapeHtml, displayPath, fmtDate, repoName, formatValue, plural, shortPath,
+  SAVED_REPOS, savedFile, MODEL_LABEL, FEATURE_LABEL, sortRows, matches, trendText,
+} = window.EvoHelpers;
+
 const form = document.getElementById('analyzeForm');
 const btn = document.getElementById('analyzeBtn');
 const btnLabel = btn.querySelector('.btn-label');
@@ -10,20 +15,6 @@ let lastData = null;
 let savedOnly = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const arrived = new Set();
-
-const STATUS_BANDS = [
-  { min: 0.66, label: 'Critical', pill: 'neg' },
-  { min: 0.50, label: 'Serious',  pill: 'warn' },
-  { min: 0.33, label: 'Watch',    pill: '' },
-  { min: 0,    label: 'Low',      pill: 'pos' },
-];
-function bandFor(score) {
-  return STATUS_BANDS.find(b => score >= b.min);
-}
-function bandPill(score) {
-  const b = bandFor(score);
-  return `<span class="pill ${b.pill}">${b.label}</span>`;
-}
 
 const VIEWS = ['risk', 'architecture', 'model', 'pull-requests'];
 function currentView() {
@@ -150,31 +141,6 @@ document.querySelectorAll('[data-repo]').forEach(b => b.addEventListener('click'
   input.focus();
 }));
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-}
-function displayPath(p) {
-  return String(p).replace(/\\/g, '/');
-}
-function fmtDate(iso) {
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-function repoName(repo) {
-  const s = String(repo).replace(/\.git$/, '').replace(/[\\/]+$/, '');
-  const m = s.match(/github\.com[/:]([^/]+\/[^/]+)$/);
-  if (m) return m[1];
-  return s.split(/[\\/]/).slice(-2).join('/');
-}
-function formatValue(v) {
-  return Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1);
-}
-function plural(n, word) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-function shortPath(p, max = 30) {
-  const parts = displayPath(p).split('/');
-  return displayPath(p).length <= max || parts.length < 3 ? displayPath(p) : `…/${parts.slice(-2).join('/')}`;
-}
 function setCount(el, value, digits, suffix = '') {
   el.textContent = value.toFixed(digits) + suffix;
   el.dataset.count = value;
@@ -257,7 +223,6 @@ function showError(message) {
 }
 
 const STATIC = !!window.EVOMIND_STATIC;
-const SAVED_REPOS = ['pallets/click', 'pallets/flask', 'psf/requests', 'django/django'];
 const REPLAY_STEPS = [
   'Cloning repository…', 'Mining commit history…', 'Reading code at the training cutoff…',
   "Reading the repository's current state…", 'Computing code metrics and building features…',
@@ -266,12 +231,6 @@ const REPLAY_STEPS = [
   'Computing risk trends…', 'Building the dependency graph…', 'Done.',
 ];
 const LIVE_ONLY = 'the live version of EvoMind. Run it locally to use this.';
-
-function savedFile(repo) {
-  const slug = repoName(repo).toLowerCase();
-  if (!SAVED_REPOS.includes(slug)) return null;
-  return slug === 'pallets/click' ? '/static/sample-analysis.json' : `/static/samples/${slug.replace('/', '__')}.json`;
-}
 
 function replaySaved(repo) {
   const handlers = {};
@@ -484,14 +443,6 @@ function renderHistory(data) {
     </ul>`;
 }
 
-const MODEL_LABEL = { random_forest: 'Random Forest', logistic_regression_baseline: 'Logistic Regression' };
-const FEATURE_LABEL = {
-  num_commits: 'Commits', num_authors: 'Distinct authors', lines_added_total: 'Lines added', lines_removed_total: 'Lines removed',
-  churn: 'Churn', num_prior_bug_fixes: 'Past bug fixes', age_days: 'Age (days)', recency_days: 'Days since last change',
-  loc: 'Lines of code', sloc: 'Source lines', avg_cyclomatic_complexity: 'Avg complexity', max_cyclomatic_complexity: 'Max complexity',
-  function_count: 'Functions', maintainability_index: 'Maintainability', halstead_volume: 'Halstead volume', halstead_difficulty: 'Halstead difficulty',
-};
-
 function renderMetricTable(evaluation, bestModel) {
   const rows = [...evaluation].sort((a, b) => (a.model_name === bestModel ? -1 : b.model_name === bestModel ? 1 : 0));
   const fmt = v => Number.isFinite(v) ? v.toFixed(3) : 'n/a';
@@ -516,16 +467,6 @@ function renderFeatureImportance(importances, kind) {
       <span class="track"><i style="width:${Math.max(2, (val / max) * 100)}%"></i></span>
       <span class="num">${val.toFixed(3)}</span>
     </div>`).join('') : '<p class="muted">No importances reported.</p>';
-}
-
-function sortRows(rows, key, dir) {
-  return [...rows].sort((a, b) => {
-    const av = a[key], bv = b[key];
-    if (av === null || av === undefined) return (bv === null || bv === undefined) ? 0 : 1;
-    if (bv === null || bv === undefined) return -1;
-    const cmp = typeof av === 'string' ? av.localeCompare(bv) : av - bv;
-    return dir === 'asc' ? cmp : -cmp;
-  });
 }
 
 function wireSortableHeaders(theadEl, state, applyFn) {
@@ -555,10 +496,6 @@ document.getElementById('couplingSearch').addEventListener('input', (e) => {
   couplingFilter = e.target.value.trim().toLowerCase();
   applyCouplingView();
 });
-
-function matches(path, filter) {
-  return displayPath(path).toLowerCase().includes(filter.replace(/\\/g, '/'));
-}
 
 function applyRiskView() {
   let rows = riskFilesData;
@@ -742,13 +679,6 @@ const prBtn = document.getElementById('prBtn');
 const prBtnLabel = prBtn.querySelector('.pr-btn-label');
 const prStatus = document.getElementById('prStatus');
 const prResult = document.getElementById('prResult');
-
-function trendText(delta) {
-  if (delta === null || delta === undefined) return '<span class="muted">—</span>';
-  if (delta > 0.02) return `<span class="up num">+${delta.toFixed(2)}</span>`;
-  if (delta < -0.02) return `<span class="down num">−${Math.abs(delta).toFixed(2)}</span>`;
-  return '<span class="muted">Steady</span>';
-}
 
 function renderPrReport(data) {
   const scored = data.files.filter(f => f.risk_score !== null);

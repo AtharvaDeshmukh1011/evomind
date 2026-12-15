@@ -399,3 +399,10 @@ def test_a_used_up_daily_limit_stops_at_once_and_says_how_long_to_wait():
         run_review(_scores(), _sources(), reviewer, describe=lambda e: describe_error("groq", e),
                    fraction=0.05, **NO_WAIT)
     assert len(calls) == 1
+
+
+def test_the_check_uses_gpt_5_5_on_openai_and_the_review_model_elsewhere():
+    from evomind.review.providers import check_model
+
+    assert check_model("openai") == "gpt-5.5" and check_model("OpenAI", "gpt-5.4-mini") == "gpt-5.5"
+    assert check_model("groq") == "openai/gpt-oss-120b" and check_model("anthropic", "my-model") == "my-model"

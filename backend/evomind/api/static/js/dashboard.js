@@ -16,7 +16,7 @@ let savedOnly = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const arrived = new Set();
 
-const VIEWS = ['risk', 'architecture', 'model', 'pull-requests'];
+const VIEWS = ['risk', 'architecture', 'model', 'pull-requests', 'review'];
 function currentView() {
   const v = location.hash.slice(1);
   return VIEWS.includes(v) ? v : 'risk';
@@ -803,6 +803,7 @@ if (new URLSearchParams(location.search).has('sample')) {
       savedOnly = true;
       document.getElementById('repo').value = data.repo;
       render(data);
+      document.dispatchEvent(new CustomEvent('evo:result', { detail: data }));
       document.getElementById('stamp').textContent = 'Saved analysis';
     })
     .catch(() => showError('The saved analysis could not be loaded.'));

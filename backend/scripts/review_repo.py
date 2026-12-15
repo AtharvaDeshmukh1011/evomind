@@ -10,12 +10,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from evomind.api.main import _build_analyze_response
 from evomind.ingestion.repo_source import local_repo_path
+from evomind.integrations.github import parse_repo
 from evomind.pipeline import run_pipeline
 from evomind.review.fixer import MAX_ATTEMPTS, estimate_fix_tokens, prepare, run_fixes
 from evomind.review.graph import build_targets, estimate_tokens, run_review
 from evomind.review.select import DEFAULT_LIMIT
 from evomind.review.providers import (
+    DEFAULT_MODELS,
     PROVIDERS,
     check_model,
     default_concurrency,
@@ -30,6 +33,11 @@ from evomind.review.verifier import RepoIndex, make_verifier
 from scripts.run_pipeline import DATA_DIR, default_out_name
 
 KEY_ENV = "EVOMIND_LLM_KEY"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "evomind" / "api" / "static"
+EXAMPLE_REPOS = {"pallets/click": "sample-analysis.review.json", "pallets/flask": "samples/pallets__flask.review.json",
+                 "psf/requests": "samples/psf__requests.review.json", "django/django": "samples/django__django.review.json"}
+CONTEXT_LINES = 3
+SAMPLE_TOP_N = 30
 CONFIRM_ABOVE_TOKENS = 300_000
 
 
@@ -52,9 +60,13 @@ def main() -> None:
                         help="Write a patch and a test for each confirmed bug and check them with the repository's tests")
     parser.add_argument("--python", default=sys.executable,
                         help="Python used to run the repository's tests (needs pytest and the repo's dependencies)")
+    parser.add_argument("--example", action="store_true",
+                        help="Also save the review as the public demo's example (sample repositories only)")
     args = parser.parse_args()
     if args.fix and args.no_verify:
         parser.error("--fix needs the double-check, so it cannot be used with --no-verify.")
+    if args.example and example_path(args.repo) is None:
+        parser.error(f"--example works only for the demo's sample repositories: {', '.join(EXAMPLE_REPOS)}.")
 
     provider = normalise_provider(args.provider)
     key = os.environ.get(KEY_ENV) or getpass.getpass(f"{provider} API key (input hidden): ")
@@ -131,6 +143,15 @@ def review(args, provider, chat_model, method, reviewer, verify, checker_name, c
     if fixes:
         out.write_text(json.dumps({**saved, "fixes": fixes}, indent=2), encoding="utf-8")
         print(f"\nSaved the fixes to {out}")
+    if args.example:
+        commit = subprocess.run(["git", "-C", path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        example = example_review(saved, fixes or [], result.latest_snapshots, commit,
+                                 args.model or DEFAULT_MODELS[provider])
+        target = STATIC_DIR / example_path(args.repo)
+        target.write_text(json.dumps(example), encoding="utf-8")
+        analysis = STATIC_DIR / example_path(args.repo).replace(".review.json", ".json")
+        analysis.write_text(_build_analyze_response(result, SAMPLE_TOP_N).model_dump_json(), encoding="utf-8")
+        print(f"Saved the public demo example to {target}\nand the matching analysis to {analysis}")
 
 
 def print_check_usage(findings: list[dict]) -> None:
@@ -172,6 +193,32 @@ def fix_bugs(args, provider, method, checker_name, checker_model, path, report, 
         if fix["status"] in ("fixed", "no_regression") and fix["diff"]:
             print("\n".join(f"    {line}" for line in fix["diff"].splitlines()))
     return [{**b, "fix": f} for b, f in zip(bugs, results)]
+
+
+def example_path(repo: str) -> str | None:
+    try:
+        owner, name = parse_repo(repo)
+    except ValueError:
+        return None
+    return EXAMPLE_REPOS.get(f"{owner}/{name}".lower())
+
+
+def example_review(saved: dict, fixes: list[dict], sources: dict[str, str], commit: str, review_model: str) -> dict:
+    by_spot = {(f["path"], f["line"]): f["fix"] for f in fixes}
+    findings = []
+    for f in saved["findings"]:
+        lines = (sources.get(f["path"]) or "").splitlines()
+        start = max(1, f["line"] - CONTEXT_LINES)
+        fix = by_spot.get((f["path"], f["line"]))
+        findings.append({**{k: v for k, v in f.items() if k not in ("check_usage", "evidence")},
+                         "path": f["path"].replace("\\", "/"),
+                         "context": {"start": start, "lines": lines[start - 1:f["line"] + CONTEXT_LINES]},
+                         "fix": {k: fix.get(k) for k in ("status", "summary", "diff")} if fix else None})
+    shown = ("fixed", "no_regression")
+    return {**{k: v for k, v in saved.items() if k not in ("findings", "reviews", "partial", "model")},
+            "review_model": review_model, "commit": commit, "findings": findings,
+            "with_fixes": any(f["fix"] and f["fix"]["status"] in shown for f in findings),
+            "errors": [{**e, "path": e["path"].replace("\\", "/")} for e in saved.get("errors", [])]}
 
 
 if __name__ == "__main__":

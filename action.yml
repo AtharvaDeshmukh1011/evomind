@@ -1,0 +1,55 @@
+name: EvoMind AI review
+description: Reviews the files a pull request changes for bugs, double-checks each finding, writes tested fixes and comments on the PR.
+author: Atharva Deshmukh
+branding:
+  icon: search
+  color: orange
+
+inputs:
+  api-key:
+    description: API key for the chosen provider. Pass it from a repository secret.
+    required: true
+  provider:
+    description: openai, anthropic, groq or gemini.
+    default: openai
+  model:
+    description: Model that reads the code. Leave empty for the provider's default.
+    default: ""
+  fix:
+    description: Write a fix and a test for likely bugs on changed lines, and check them with the repository's tests.
+    default: "true"
+  max-fixes:
+    description: Most bugs to write fixes for.
+    default: "3"
+  python:
+    description: Python that runs the repository's tests. It needs pytest and the repository's dependencies.
+    default: python
+  comment:
+    description: Post the review as a pull-request comment.
+    default: "true"
+  github-token:
+    description: Token used to read the pull request and post the comment.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install EvoMind
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/evomind-venv"
+        "$RUNNER_TEMP/evomind-venv/bin/pip" install --quiet -r "$GITHUB_ACTION_PATH/backend/requirements.txt"
+    - name: Review the pull request
+      shell: bash
+      env:
+        EVOMIND_LLM_KEY: ${{ inputs.api-key }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_PROVIDER: ${{ inputs.provider }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_FIX: ${{ inputs.fix }}
+        INPUT_MAX_FIXES: ${{ inputs.max-fixes }}
+        INPUT_PYTHON: ${{ inputs.python }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        PYTHONPATH: ${{ github.action_path }}/backend
+      run: |
+        "$RUNNER_TEMP/evomind-venv/bin/python" -m evomind.review.action

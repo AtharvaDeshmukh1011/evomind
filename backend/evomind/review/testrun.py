@@ -36,9 +36,15 @@ def _posix(path: str) -> str:
     return path.replace("\\", "/")
 
 
+SECRET_ENV = ("EVOMIND_LLM_KEY", "GITHUB_TOKEN", "GH_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY",
+              "GOOGLE_API_KEY", "GEMINI_API_KEY", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+              "ACTIONS_ID_TOKEN_REQUEST_URL", "GITHUB_WEBHOOK_SECRET")
+
+
 def _env(root: str) -> dict[str, str]:
     paths = [root] + ([str(Path(root) / "src")] if (Path(root) / "src").is_dir() else [])
-    return {**os.environ, "PYTHONPATH": os.pathsep.join(paths), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
+    return {**env, "PYTHONPATH": os.pathsep.join(paths), "PYTHONDONTWRITEBYTECODE": "1"}
 
 
 def _read_junit(path: Path) -> tuple[frozenset[str], set[str]]:

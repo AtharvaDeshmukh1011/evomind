@@ -144,3 +144,12 @@ def test_a_broken_new_test_is_not_blamed_on_the_fix(space):
     result = check_fix(_fix(test="from calc import missing_name\n\n\ndef test_x():\n    pass\n"), space)
     assert result["status"] == "no_regression"
     assert "could not run" in result["note"]
+
+
+def test_tests_run_without_secrets_in_their_environment(monkeypatch, tmp_path):
+    from evomind.review.testrun import _env
+    monkeypatch.setenv("EVOMIND_LLM_KEY", "k")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("SOME_SETTING", "kept")
+    env = _env(str(tmp_path))
+    assert "EVOMIND_LLM_KEY" not in env and "GITHUB_TOKEN" not in env and env["SOME_SETTING"] == "kept"

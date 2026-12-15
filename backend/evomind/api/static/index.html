@@ -18,7 +18,7 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Permanent+Marker&display=block" />
-<link rel="stylesheet" href="/static/css/app.css?v=17" />
+<link rel="stylesheet" href="/static/css/app.css?v=18" />
 </head>
 <body class="locked">
 <a class="skip-link" href="#sheet">Skip to content</a>
@@ -124,6 +124,10 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
       <a class="nav-item" href="#pull-requests" data-view="pull-requests">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-4"/><path d="m13 5-2 2 2 2"/></svg>
         Pull requests
+      </a>
+      <a class="nav-item" href="#review" data-view="review">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.5l2 2 3.5-4"/></svg>
+        AI review<span class="count" id="navReviewCount"></span>
       </a>
     </nav>
     <div class="bottom">
@@ -368,6 +372,65 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
             <div id="prResult"></div>
           </section>
         </div>
+
+        <div data-view-panel="review" hidden>
+          <section class="section">
+            <div class="section-head">
+              <div>
+                <h2>AI review</h2>
+                <p class="meta">An AI model reads the files EvoMind ranks riskiest, then a stronger model double-checks every finding against the rest of the code. It runs on your own API key, which is sent to the provider for this run only and never stored.</p>
+              </div>
+            </div>
+            <form class="review-setup" id="reviewForm" autocomplete="off">
+              <div class="field">
+                <label for="reviewProvider">Provider</label>
+                <select class="input" id="reviewProvider">
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="groq">Groq (free tier)</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="reviewKey">API key</label>
+                <input class="input" type="password" id="reviewKey" autocomplete="off" spellcheck="false" placeholder="Paste your key" />
+              </div>
+              <div class="field">
+                <label for="reviewFraction">Files</label>
+                <select class="input" id="reviewFraction">
+                  <option value="0.10">Riskiest 10%</option>
+                  <option value="0.25">Riskiest 25%</option>
+                </select>
+              </div>
+              <button class="btn" type="submit" id="reviewPlanBtn">Estimate cost</button>
+            </form>
+            <div class="review-plan" id="reviewPlan" hidden>
+              <span id="reviewPlanText"></span>
+              <button class="btn primary" type="button" id="reviewStart">Start review</button>
+            </div>
+            <p class="status-text" id="reviewStatus" hidden></p>
+            <ol class="steps review-steps" id="reviewSteps" hidden></ol>
+          </section>
+          <div id="reviewResults"></div>
+          <section class="section" id="prReviewSection">
+            <div class="section-head">
+              <div>
+                <h2>Review a pull request</h2>
+                <p class="meta">Reads the files a pull request changes at its latest commit, with the provider and key above, and lists likely bugs on the changed lines. The same review can run on every pull request through the EvoMind GitHub Action.</p>
+              </div>
+            </div>
+            <div class="inline-form">
+              <div class="field">
+                <label for="prReviewNumber">PR number</label>
+                <input class="input num" type="number" id="prReviewNumber" min="1" placeholder="2800" />
+              </div>
+              <label class="check" id="prReviewPostWrap"><input class="switch" type="checkbox" id="prReviewPost" /> Post as a comment on GitHub</label>
+              <button class="btn primary" type="button" id="prReviewBtn">Review pull request</button>
+            </div>
+            <p class="status-text" id="prReviewStatus" hidden></p>
+            <div id="prReviewResult"></div>
+          </section>
+        </div>
       </div>
     </main>
   </div>
@@ -389,7 +452,8 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
 </div>
 
 <script src="/static/js/helpers.js?v=1"></script>
-<script src="/static/js/dashboard.js?v=13"></script>
+<script src="/static/js/dashboard.js?v=14"></script>
+<script src="/static/js/review.js?v=1"></script>
 <script type="module" src="/static/js/scene.js?v=17"></script>
 </body>
 </html>

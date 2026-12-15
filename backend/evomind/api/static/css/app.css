@@ -542,3 +542,38 @@ tbody tr { --row-hover: color-mix(in srgb, var(--raised) 85%, transparent); }
 @keyframes dot-in { from { opacity: 0; transform: scale(0); } }
 @keyframes bubble-in { from { opacity: 0; transform: scale(0.86) translateY(10px); } }
 @keyframes stamp-in { from { opacity: 0; transform: rotate(-13deg) scale(1.6); } to { opacity: 1; transform: rotate(-7deg) scale(1); } }
+
+.review-setup { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+.review-setup .input { width: 220px; }
+.review-plan { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-top: 16px; padding: 12px 16px; border: 1px dashed var(--control); border-radius: var(--radius-card); }
+.review-plan b { font-weight: 600; }
+.review-steps { margin-top: 16px; }
+#reviewResults .kpis { margin-top: 32px; }
+.findings { display: grid; gap: 16px; }
+.finding { background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 18px 22px; display: grid; gap: 12px; min-width: 0; }
+.finding header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.finding h3 { font-size: var(--fs-body); font-weight: 600; }
+.finding .loc { margin-left: auto; color: var(--muted); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.finding dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 16px; }
+.finding dt { color: var(--muted); }
+.finding .fix-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.code { margin: 0; padding: 10px 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; font: 12px/19px var(--mono); overflow-x: auto; }
+.code .ln { display: block; padding: 0 12px; white-space: pre; }
+.code .ln i { display: inline-block; width: 40px; color: var(--faint); font-style: normal; user-select: none; }
+.code .ln.hit { background: var(--pill-warning-bg); }
+.code .ln.add { background: var(--pill-positive-bg); }
+.code .ln.del { background: var(--pill-negative-bg); }
+.more { margin-top: 24px; border-top: 1px solid var(--rule); padding-top: 16px; }
+.more summary { cursor: pointer; font-weight: 600; }
+.more ul { display: grid; gap: 12px; margin-top: 12px; }
+.more li { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 2px 20px; }
+.more li .mono { overflow-wrap: anywhere; font-size: var(--fs-small); }
+.more li .muted { grid-column: 2; font-size: var(--fs-small); line-height: 17px; }
+@media (max-width: 760px) {
+  .review-setup .input { width: 100%; }
+  .review-setup .field { flex: 1 1 100%; }
+  .review-plan { flex-direction: column; align-items: stretch; }
+  .finding dl, .more li { grid-template-columns: minmax(0, 1fr); }
+  .more li .muted { grid-column: 1; }
+  .finding .loc { margin-left: 0; width: 100%; }
+}

@@ -112,6 +112,36 @@ GITHUB_WEBHOOK_SECRET=...   # enables POST /webhook/github
 
 201 tests, including regression tests for label leakage, model selection and non-linear Git history. `requirements.txt` alone is enough to run the app; `requirements-dev.txt` adds the test tools.
 
+## AI review on your pull requests
+
+Add EvoMind to any Python repository as a GitHub Action. On every pull request it reads the changed files, double-checks each finding against the rest of the code, writes a fix and a test for likely bugs on the changed lines, runs your tests on GitHub's machines, and comments with the patches that passed. It uses your own API key, stored as a repository secret.
+
+```yaml
+# .github/workflows/evomind.yml
+name: EvoMind AI review
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest -e .        # your project and its test dependencies
+      - uses: AtharvaDeshmukh1011/evomind@evomind-2
+        with:
+          api-key: ${{ secrets.OPENAI_API_KEY }}
+          provider: openai                 # or anthropic, groq, gemini
+```
+
+Pull requests from forks get no secrets, so they are skipped. Fixes are only suggested in the comment; nothing is pushed to your branch. Use `on: pull_request`, never `pull_request_target`: the action runs the pull request's code and tests, and your API key and tokens are kept out of the test run.
+
 ## Tech stack
 
 | Layer | Tools |

@@ -28,7 +28,7 @@ DEFAULT_CONCURRENCY = 5
 TOKENS_PER_CHAR = 1 / 3.5
 TOKENS_PER_REQUEST_OVERHEAD = 2200
 EXPECTED_FINDINGS_PER_CHUNK = 1.0
-VERIFY_TOKENS_PER_FINDING = 2500
+VERIFY_TOKENS_PER_FINDING = 5000
 KEPT = ("confirmed", "unsure", "unverified")
 LIKELY = ("confirmed", "unverified")
 
@@ -88,6 +88,7 @@ def _merge_file(target: ReviewTarget, parts: list[dict]) -> dict:
         "lines_total": total,
         "parts_reviewed": len(parts),
         "parts_total": parts[0]["parts"],
+        "tokens": sum(p["tokens"] for p in parts),
         "findings": sorted(findings, key=lambda f: f["line"]),
     }
 
@@ -107,7 +108,7 @@ def build_review_graph(reviewer: Reviewer, describe: Callable[[BaseException], s
             return {"errors": [{"path": target.path, "error": message + where}]}
         return {
             "parts": [{"path": target.path, "part": chunk.part, "parts": chunk.parts, "start": chunk.start,
-                       "end": chunk.end, "summary": outcome.review.summary,
+                       "end": chunk.end, "summary": outcome.review.summary, "tokens": outcome.tokens,
                        "findings": [f.model_dump() for f in outcome.review.findings]}],
             "tokens": outcome.tokens,
             "chars_read": outcome.chars_read,
@@ -132,14 +133,16 @@ def build_review_graph(reviewer: Reviewer, describe: Callable[[BaseException], s
         if outcome is None:
             outcome = VerifyOutcome(verdict="unverified", reason=message, evidence="", tokens=0)
         return {"verdicts": [{"position": task["position"], "verdict": outcome.verdict, "reason": outcome.reason,
-                              "evidence": outcome.evidence, "trigger": outcome.trigger}],
+                              "evidence": outcome.evidence, "trigger": outcome.trigger,
+                              "tokens": outcome.tokens}],
                 "verify_tokens": outcome.tokens}
 
     def label(state: ReviewState) -> dict:
         by_position = {v["position"]: v for v in state["verdicts"]}
         return {"findings": [
             {**f, "verdict": by_position[i]["verdict"], "verdict_reason": by_position[i]["reason"],
-             "evidence": by_position[i]["evidence"], "trigger": by_position[i]["trigger"]}
+             "evidence": by_position[i]["evidence"], "trigger": by_position[i]["trigger"],
+             "check_tokens": by_position[i]["tokens"]}
             for i, f in enumerate(state["findings"])
         ]}
 

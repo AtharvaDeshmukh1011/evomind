@@ -8,6 +8,7 @@ DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
     "gemini": "gemini-2.5-flash",
 }
+CHECK_MODELS = {"openai": "gpt-5.5"}
 PROVIDERS = tuple(DEFAULT_MODELS)
 PROVIDER_NAMES = {"openai": "OpenAI", "anthropic": "Anthropic", "groq": "Groq", "gemini": "Google Gemini"}
 REQUEST_TIMEOUT_SECONDS = 120
@@ -25,6 +26,11 @@ def normalise_provider(provider: str | None) -> str:
     if name not in DEFAULT_MODELS:
         raise ProviderError(f"Unknown provider '{provider}'. Choose one of: {', '.join(PROVIDERS)}.")
     return name
+
+
+def check_model(provider: str, review_model: str | None = None) -> str:
+    name = normalise_provider(provider)
+    return CHECK_MODELS.get(name) or review_model or DEFAULT_MODELS[name]
 
 
 def make_chat_model(provider: str, api_key: str, model: str | None = None) -> BaseChatModel:

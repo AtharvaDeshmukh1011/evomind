@@ -3,7 +3,7 @@ from __future__ import annotations
 from langchain_core.language_models.chat_models import BaseChatModel
 
 DEFAULT_MODELS = {
-    "openai": "gpt-4o-mini",
+    "openai": "gpt-5.4-mini",
     "anthropic": "claude-sonnet-5-5",
     "groq": "openai/gpt-oss-120b",
     "gemini": "gemini-2.5-flash",
@@ -12,6 +12,8 @@ PROVIDERS = tuple(DEFAULT_MODELS)
 PROVIDER_NAMES = {"openai": "OpenAI", "anthropic": "Anthropic", "groq": "Groq", "gemini": "Google Gemini"}
 REQUEST_TIMEOUT_SECONDS = 120
 MAX_OUTPUT_TOKENS = 4096
+GROQ_OUTPUT_TOKENS = 3000
+OPENAI_OUTPUT_TOKENS = 16000
 
 
 class ProviderError(ValueError):
@@ -35,7 +37,7 @@ def make_chat_model(provider: str, api_key: str, model: str | None = None) -> Ba
     if name == "openai":
         from langchain_openai import ChatOpenAI
 
-        return ChatOpenAI(model=chosen, api_key=key, temperature=0, max_tokens=MAX_OUTPUT_TOKENS,
+        return ChatOpenAI(model=chosen, api_key=key, temperature=0, max_tokens=OPENAI_OUTPUT_TOKENS,
                           timeout=REQUEST_TIMEOUT_SECONDS, max_retries=2)
     if name == "anthropic":
         from langchain_anthropic import ChatAnthropic
@@ -45,7 +47,7 @@ def make_chat_model(provider: str, api_key: str, model: str | None = None) -> Ba
     if name == "groq":
         from langchain_groq import ChatGroq
 
-        return ChatGroq(model=chosen, api_key=key, temperature=0, max_tokens=MAX_OUTPUT_TOKENS,
+        return ChatGroq(model=chosen, api_key=key, temperature=0, max_tokens=GROQ_OUTPUT_TOKENS,
                         timeout=REQUEST_TIMEOUT_SECONDS, max_retries=2)
     from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -54,6 +56,17 @@ def make_chat_model(provider: str, api_key: str, model: str | None = None) -> Ba
 
 
 RATE_LIMIT_WAIT_SECONDS = 20
+MAX_RATE_LIMIT_WAIT_SECONDS = 60
+RATE_LIMIT_ATTEMPTS = 6
+OTHER_ATTEMPTS = 3
+LONG_WAIT_SECONDS = 120
+STRUCTURED_OUTPUT_METHOD = {"groq": "json_schema"}
+DEFAULT_CONCURRENCY = 5
+PROVIDER_CONCURRENCY = {"groq": 1}
+
+
+def default_concurrency(provider: str) -> int:
+    return PROVIDER_CONCURRENCY.get(provider, DEFAULT_CONCURRENCY)
 
 
 def classify_error(exc: BaseException) -> str:
@@ -61,6 +74,8 @@ def classify_error(exc: BaseException) -> str:
     status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
     if status in (401, 403) or "authentication" in kind or "permission" in kind:
         return "auth"
+    if status == 413:
+        return "too_large"
     if status == 429 or "ratelimit" in kind or "resourceexhausted" in kind:
         return "rate_limit"
     if status == 404 or "notfound" in kind:
@@ -70,11 +85,31 @@ def classify_error(exc: BaseException) -> str:
     return "other"
 
 
+def structured_output_method(provider: str) -> str | None:
+    return STRUCTURED_OUTPUT_METHOD.get(provider)
+
+
+def _retry_after(exc: BaseException) -> float | None:
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    try:
+        value = float(headers.get("retry-after"))
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
 def retry_delay(exc: BaseException, attempt: int) -> float | None:
     kind = classify_error(exc)
-    if kind == "rate_limit":
-        return RATE_LIMIT_WAIT_SECONDS * attempt
-    if kind in ("network", "other"):
+    if kind in ("rate_limit", "too_large"):
+        if attempt >= RATE_LIMIT_ATTEMPTS:
+            return None
+        hinted = _retry_after(exc)
+        if hinted is not None and hinted > LONG_WAIT_SECONDS:
+            return None
+        if hinted is not None:
+            return min(hinted + 1, MAX_RATE_LIMIT_WAIT_SECONDS)
+        return min(RATE_LIMIT_WAIT_SECONDS * attempt, MAX_RATE_LIMIT_WAIT_SECONDS)
+    if kind in ("network", "other") and attempt < OTHER_ATTEMPTS:
         return 2.0 * attempt
     return None
 
@@ -85,9 +120,14 @@ def describe_error(provider: str, exc: BaseException) -> str:
     if kind == "auth":
         return f"{label} rejected the API key. Check that it is correct and has access to this model."
     if kind == "rate_limit":
+        hinted = _retry_after(exc)
+        if hinted is not None and hinted > LONG_WAIT_SECONDS:
+            return f"Your {label} usage limit is used up for now. Try again in about {round(hinted / 60)} minutes."
         return f"{label} rate-limited the request. Wait a minute or review fewer files."
     if kind == "model":
         return f"{label} does not offer the requested model to this key."
+    if kind == "too_large":
+        return f"This file is too large for your {label} key's per-minute token limit, even after waiting."
     if kind == "network":
         return f"Could not reach {label}. Check the network and try again."
     return f"{label} request failed ({type(exc).__name__})."

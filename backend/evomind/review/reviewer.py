@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -31,6 +32,7 @@ Category = Literal["null-check", "off-by-one", "error-handling", "logic", "concu
 
 class Finding(BaseModel):
     line: int = Field(description="1-based line number in the numbered source where the problem is")
+    quote: str = Field(description="The code on that line, copied exactly without its line number")
     severity: Severity = Field(description="high = likely wrong result or crash; medium = edge-case bug; low = latent risk")
     category: Category
     title: str = Field(description="Short name for the problem, under 12 words")
@@ -119,6 +121,23 @@ def build_prompt(target: ReviewTarget, chunk: Chunk) -> tuple[str, int]:
     return prompt, len("\n".join(lines))
 
 
+LINE_NUMBER = re.compile(r"^\s*\d+\|\s?")
+MIN_QUOTE_CHARS = 4
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def snap_line(quote: str, line: int, lines: list[str], chunk: Chunk) -> int:
+    first = next((q for q in quote.splitlines() if q.strip()), "")
+    wanted = _squash(LINE_NUMBER.sub("", first))
+    if len(wanted) < MIN_QUOTE_CHARS:
+        return line
+    matches = [n for n in range(chunk.start, min(chunk.end, len(lines)) + 1) if wanted in _squash(lines[n - 1])]
+    return min(matches, key=lambda n: (abs(n - line), n)) if matches else line
+
+
 def make_reviewer(chat_model: BaseChatModel, method: str | None = None) -> Reviewer:
     options = {"method": method} if method else {}
     structured = chat_model.with_structured_output(FileReview, include_raw=True, **options)
@@ -130,6 +149,9 @@ def make_reviewer(chat_model: BaseChatModel, method: str | None = None) -> Revie
         if parsed is None:
             raise ReviewError("The model's answer did not match the review format.")
         usage = getattr(answer.get("raw"), "usage_metadata", None) or {}
+        lines = target.source.splitlines()
+        for f in parsed.findings:
+            f.line = snap_line(f.quote, f.line, lines, chunk)
         parsed.findings = [f for f in parsed.findings if chunk.start <= f.line <= chunk.end]
         return ReviewOutcome(review=parsed, tokens=int(usage.get("total_tokens", 0)), chars_read=chars)
 

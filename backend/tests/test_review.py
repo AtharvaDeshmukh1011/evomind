@@ -32,7 +32,7 @@ def _sources(n=20):
 
 
 def _finding(line=1, severity="medium", category="logic"):
-    return Finding(line=line, severity=severity, category=category, title="t", explanation="e", fix_hint="h")
+    return Finding(line=line, severity=severity, category=category, title="t", explanation="e", fix_hint="h", quote="")
 
 
 def _ok(findings=None, tokens=1):
@@ -406,3 +406,14 @@ def test_the_check_uses_gpt_5_5_on_openai_and_the_review_model_elsewhere():
 
     assert check_model("openai") == "gpt-5.5" and check_model("OpenAI", "gpt-5.4-mini") == "gpt-5.5"
     assert check_model("groq") == "openai/gpt-oss-120b" and check_model("anthropic", "my-model") == "my-model"
+
+
+def test_snap_line_moves_a_finding_to_the_quoted_code():
+    from evomind.review.reviewer import Chunk, snap_line
+    lines = ["def f(x):", "    y = x + 1", "    return y / x", "", "def g():", "    return y / x"]
+    chunk = Chunk(start=1, end=6, part=1, parts=1)
+    assert snap_line("return y / x", 1, lines, chunk) == 3
+    assert snap_line("  6|     return y/x", 5, lines, chunk) == 6
+    assert snap_line("no such code", 2, lines, chunk) == 2
+    assert snap_line("y", 4, lines, chunk) == 4
+    assert snap_line("return y / x", 1, lines, Chunk(start=4, end=6, part=2, parts=2)) == 6

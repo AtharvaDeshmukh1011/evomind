@@ -97,7 +97,7 @@ def check_fix(fix: Fix, space: Workspace) -> dict:
         after = run_tests(root, space.python, [test_path], FILE_TIMEOUT)
         suite = run_tests(root, space.python, None, SUITE_TIMEOUT, ignore=test_path)
         status, note = judge(before, after, suite, space.baseline)
-        return {"status": status, "note": note, "diff": patch, "test_path": test_path}
+        return {"status": status, "note": note, "diff": patch, "test_path": test_path, "test_code": fix.test_code}
 
 
 def build_fix_graph(fixer: Fixer, check: Checker, test_dir: str, example: Callable[[dict], str],

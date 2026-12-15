@@ -13,7 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evomind.ingestion.repo_source import local_repo_path
 from evomind.pipeline import run_pipeline
-from evomind.review.benchmark import label_sample, score
+from evomind.review.benchmark import combine, label_sample, score
+from evomind.review.fixer import prepare
+from evomind.review.hitcheck import check_hits, make_judge, snapshot_sources
+from evomind.review.patcher import make_fixer
 from evomind.review.graph import build_targets, estimate_tokens, run_review
 from evomind.review.history import collect_fixes, posix, snapshot_point, worktree_at
 from evomind.review.providers import (
@@ -27,7 +30,7 @@ from evomind.review.providers import (
 )
 from evomind.review.reviewer import ReviewError, make_reviewer
 from evomind.review.select import eligible_files
-from evomind.review.verifier import make_verifier
+from evomind.review.verifier import RepoIndex, make_verifier
 from scripts.run_pipeline import DATA_DIR, default_out_name
 
 KEY_ENV = "EVOMIND_LLM_KEY"
@@ -46,21 +49,58 @@ def print_score(report: dict) -> None:
     runs = report["runs"]
     if not runs:
         return
-    print(f"\n{'setup':<26}{'recall':>14}{'covered':>10}{'match rate':>14}{'findings':>10}{'tokens':>12}")
-    for name, title in (("A", "A all files"), ("B", "B riskiest files")):
+    same = report["same_bug_checked"]
+    print(f"\n{'setup':<28}{'recall':>14}{'same bug':>10}{'covered':>9}{'match rate':>12}{'findings':>10}{'tokens':>12}")
+    for name, title in (("A", "A all files"), ("B", "B riskiest files"), ("R", "R random files")):
         for label in ("all", "likely"):
             per = report[name][label]["per_run"]
-            voted = report[name][label]["voted"]
             row = f"{title}, {label}"
-            print(f"{row:<26}{_pct(per['recall']['mean']):>8} ±{_pct(per['recall']['std']):>4}"
-                  f"{per['covered']['mean']:>10.0f}{_pct(per['match_rate']['mean']):>14}"
+            same_text = _pct(per['recall_same']['mean']) if same else "-"
+            print(f"{row:<28}{_pct(per['recall']['mean']):>8} ±{_pct(per['recall']['std']):>4}{same_text:>10}"
+                  f"{per['covered']['mean']:>9.1f}{_pct(per['match_rate']['mean']):>12}"
                   f"{per['findings']['mean']:>10.1f}{per['tokens']['mean']:>12,.0f}")
-            if runs > 1:
-                print(f"{'  voted':<26}{_pct(voted['recall']):>14}{voted['covered']:>10}"
-                      f"{_pct(voted['match_rate']):>14}{voted['findings']:>10}{voted['tokens']:>12,}")
-    print(f"\nB reviews {report['B']['bugs_in_selected_files']} of {report['A']['all']['voted']['bugs']} bugs' files. "
-          "Recall counts bugs whose fix lines got a finding within 3 lines; match rate is the share of "
-          "findings that land on a later fix (a floor for precision, since real bugs may be unfixed).")
+            if runs > 1 and "voted" in report[name][label]:
+                voted = report[name][label]["voted"]
+                same_text = _pct(voted['recall_same']) if same else "-"
+                print(f"{'  voted':<28}{_pct(voted['recall']):>14}{same_text:>10}{voted['covered']:>9}"
+                      f"{_pct(voted['match_rate']):>12}{voted['findings']:>10}{voted['tokens']:>12,}")
+    print(f"\nB reviews the files of {report['B']['bugs_in_selected_files']} of {report['A']['all']['per_run']['bugs']['mean']:.0f} "
+          f"bugs; R picks the same number of files at random (average over 1,000 draws), holding "
+          f"{report['R']['bugs_in_selected_files']} bugs' files on average.")
+    print("Recall counts bugs whose fix lines got a finding within 3 lines; 'same bug' also requires the "
+          "finding to describe the defect the maintainers fixed. Match rate is the share of findings that land "
+          "on a later fix (a floor for precision, since real bugs may be unfixed).")
+
+
+def print_checks(checks: list[dict]) -> None:
+    if not checks:
+        print("\nNo finding landed on a later fix, so there was nothing to check.")
+        return
+    print("\nFindings that landed on a later fix:")
+    for c in checks:
+        same = {True: "same bug", False: "different bug", None: "not judged"}[c["same_bug"]]
+        test = c.get("agreement", "-")
+        print(f"  {c['path']}:{c['line']}  {c['title']}\n    vs '{c['message'][:70]}': {same}. {c['reason']}\n"
+              f"    AI fix: {c['fix_status']}; AI test on the maintainers' fix: {test}")
+
+
+def run_checks(data: dict, provider: str, key: str, model_name: str, python: str) -> int:
+    chat_model = make_chat_model(provider, key, model_name)
+    method = structured_output_method(provider)
+    with local_repo_path(data["repo"]) as path:
+        print("\nChecking findings that landed on later fixes ...")
+        space = prepare(path, data["snapshot"], python)
+        if isinstance(space, str):
+            print(f"  Tests unavailable, so only the same-bug check runs: {space.splitlines()[0]}")
+        sources = snapshot_sources(path, data["snapshot"], data["eligible_files"])
+        fixer = make_fixer(chat_model, RepoIndex.build(sources), method)
+        checks, tokens = check_hits(data, path, make_judge(chat_model, method), fixer, space, python,
+                                    describe=lambda exc: describe_error(provider, exc),
+                                    on_progress=lambda m: print(f"  {m}"))
+    data["hit_checks"] = checks
+    data["hit_check_tokens"] = tokens
+    print_checks(checks)
+    return tokens
 
 
 def main() -> None:
@@ -76,14 +116,33 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", help="Count bugs and estimate tokens without an API key")
     parser.add_argument("--yes", action="store_true")
-    parser.add_argument("--score", metavar="JSON", help="Re-score a saved benchmark without calling the model")
+    parser.add_argument("--score", metavar="JSON", nargs="+",
+                        help="Re-score saved benchmarks without calling the model; several files are pooled")
+    parser.add_argument("--check-hits", metavar="JSON",
+                        help="For a saved benchmark, check whether hits are the same bug and test the AI's fix")
+    parser.add_argument("--python", default=sys.executable, help="Python used to run the repository's tests")
     args = parser.parse_args()
 
     if args.score:
-        print_score(score(json.loads(Path(args.score).read_text(encoding="utf-8"))))
+        loaded = [(Path(f).stem.removesuffix("_benchmark"), json.loads(Path(f).read_text(encoding="utf-8")))
+                  for f in args.score]
+        data = loaded[0][1] if len(loaded) == 1 else combine(loaded)
+        if len(loaded) > 1:
+            print(f"Pooled {len(loaded)} repositories: {', '.join(name for name, _ in loaded)}.")
+        print_score(score(data))
         return
 
     provider = normalise_provider(args.provider)
+    if args.check_hits:
+        out = Path(args.check_hits)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        key = os.environ.get(KEY_ENV) or getpass.getpass(f"{provider} API key (input hidden): ")
+        tokens = run_checks(data, provider, key, args.check_model or check_model(provider, args.model), args.python)
+        out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        print_score(score(data))
+        print(f"\nChecks used {tokens:,} tokens. Saved {out}")
+        return
+
     verify = not args.no_verify
     with local_repo_path(args.repo) as path, tempfile.TemporaryDirectory() as scratch:
         snapshot, when = snapshot_point(path, args.horizon)
@@ -141,6 +200,8 @@ def main() -> None:
     sample_path = DATA_DIR / f"{name}_label_sample.csv"
     data["label_key"] = label_sample(runs[0]["findings"], sample_path)
     out = DATA_DIR / f"{name}_benchmark.json"
+    out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    run_checks(data, provider, key, checker_name, args.python)
     out.write_text(json.dumps(data, indent=2), encoding="utf-8")
     print_score(score(data))
     print(f"\nSaved {out}\nLabel sheet for precision: {sample_path} (mark each row real or false in 'label').")

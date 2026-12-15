@@ -21,11 +21,16 @@ from evomind.review.reviewer import (
     split_into_chunks,
 )
 from evomind.review.select import DEFAULT_FRACTION, DEFAULT_LIMIT, eligible_files, pick_files
+from evomind.review.verifier import RepoIndex, Verifier, VerifyOutcome
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 DEFAULT_CONCURRENCY = 5
 TOKENS_PER_CHAR = 1 / 3.5
 TOKENS_PER_REQUEST_OVERHEAD = 2200
+EXPECTED_FINDINGS_PER_CHUNK = 1.0
+VERIFY_TOKENS_PER_FINDING = 2500
+KEPT = ("confirmed", "unsure", "unverified")
+LIKELY = ("confirmed", "unverified")
 
 
 class ReviewState(TypedDict):
@@ -36,11 +41,30 @@ class ReviewState(TypedDict):
     chars_read: Annotated[int, operator.add]
     files: list
     findings: list
+    verdicts: Annotated[list, operator.add]
+    verify_tokens: Annotated[int, operator.add]
 
 
 class ChunkTask(TypedDict):
     target: ReviewTarget
     chunk: Chunk
+
+
+class FindingTask(TypedDict):
+    position: int
+    finding: dict
+
+
+def _with_retries(call: Callable[[], object], describe: Callable[[BaseException], str],
+                  sleep: Callable[[float], None]) -> tuple[object | None, str | None]:
+    for attempt in itertools.count(1):
+        try:
+            return call(), None
+        except Exception as exc:
+            wait = retry_delay(exc, attempt)
+            if wait is None:
+                return None, str(exc) if isinstance(exc, ReviewError) else describe(exc)
+            sleep(wait)
 
 
 def _merge_file(target: ReviewTarget, parts: list[dict]) -> dict:
@@ -69,7 +93,7 @@ def _merge_file(target: ReviewTarget, parts: list[dict]) -> dict:
 
 
 def build_review_graph(reviewer: Reviewer, describe: Callable[[BaseException], str],
-                       sleep: Callable[[float], None] = time.sleep):
+                       sleep: Callable[[float], None] = time.sleep, verifier: Verifier | None = None):
     def fan_out(state: ReviewState):
         tasks = [Send("review_chunk", {"target": t, "chunk": c})
                  for t in state["targets"] for c in split_into_chunks(t.source)]
@@ -77,17 +101,10 @@ def build_review_graph(reviewer: Reviewer, describe: Callable[[BaseException], s
 
     def review_chunk(task: ChunkTask) -> dict:
         target, chunk = task["target"], task["chunk"]
-        for attempt in itertools.count(1):
-            try:
-                outcome = reviewer(target, chunk)
-                break
-            except Exception as exc:
-                wait = retry_delay(exc, attempt)
-                if wait is None:
-                    message = str(exc) if isinstance(exc, ReviewError) else describe(exc)
-                    where = f" (lines {chunk.start}-{chunk.end})" if chunk.parts > 1 else ""
-                    return {"errors": [{"path": target.path, "error": message + where}]}
-                sleep(wait)
+        outcome, message = _with_retries(lambda: reviewer(target, chunk), describe, sleep)
+        if outcome is None:
+            where = f" (lines {chunk.start}-{chunk.end})" if chunk.parts > 1 else ""
+            return {"errors": [{"path": target.path, "error": message + where}]}
         return {
             "parts": [{"path": target.path, "part": chunk.part, "parts": chunk.parts, "start": chunk.start,
                        "end": chunk.end, "summary": outcome.review.summary,
@@ -105,13 +122,38 @@ def build_review_graph(reviewer: Reviewer, describe: Callable[[BaseException], s
         findings.sort(key=lambda f: (SEVERITY_ORDER[f["severity"]], -f["risk"], f["path"], f["line"]))
         return {"files": files, "findings": findings}
 
+    def fan_out_checks(state: ReviewState):
+        if verifier is None or not state["findings"]:
+            return END
+        return [Send("verify_finding", {"position": i, "finding": f}) for i, f in enumerate(state["findings"])]
+
+    def verify_finding(task: FindingTask) -> dict:
+        outcome, message = _with_retries(lambda: verifier(task["finding"]), describe, sleep)
+        if outcome is None:
+            outcome = VerifyOutcome(verdict="unverified", reason=message, evidence="", tokens=0)
+        return {"verdicts": [{"position": task["position"], "verdict": outcome.verdict, "reason": outcome.reason,
+                              "evidence": outcome.evidence, "trigger": outcome.trigger}],
+                "verify_tokens": outcome.tokens}
+
+    def label(state: ReviewState) -> dict:
+        by_position = {v["position"]: v for v in state["verdicts"]}
+        return {"findings": [
+            {**f, "verdict": by_position[i]["verdict"], "verdict_reason": by_position[i]["reason"],
+             "evidence": by_position[i]["evidence"], "trigger": by_position[i]["trigger"]}
+            for i, f in enumerate(state["findings"])
+        ]}
+
     return (
         StateGraph(ReviewState)
         .add_node("review_chunk", review_chunk)
         .add_node("collect", collect)
+        .add_node("verify_finding", verify_finding)
+        .add_node("label", label)
         .add_conditional_edges(START, fan_out, ["review_chunk", "collect"])
         .add_edge("review_chunk", "collect")
-        .add_edge("collect", END)
+        .add_conditional_edges("collect", fan_out_checks, ["verify_finding", END])
+        .add_edge("verify_finding", "label")
+        .add_edge("label", END)
         .compile()
     )
 
@@ -126,6 +168,24 @@ class ReviewReport:
     tokens: int = 0
     chars_read: int = 0
     chars_total: int = 0
+    verify_tokens: int = 0
+    verified: bool = False
+
+    @property
+    def kept(self) -> list[dict]:
+        return [f for f in self.findings if f.get("verdict", "confirmed") in KEPT]
+
+    @property
+    def likely(self) -> list[dict]:
+        return [f for f in self.findings if f.get("verdict", "confirmed") in LIKELY]
+
+    @property
+    def possible(self) -> list[dict]:
+        return [f for f in self.findings if f.get("verdict") == "unsure"]
+
+    @property
+    def rejected(self) -> list[dict]:
+        return [f for f in self.findings if f.get("verdict") == "rejected"]
 
     @property
     def partial(self) -> list[dict]:
@@ -157,24 +217,30 @@ def build_targets(scores, sources: dict[str, str], fraction: float, limit: int |
     ]
 
 
-def estimate_tokens(targets: list[ReviewTarget]) -> int:
-    total = 0
+def estimate_tokens(targets: list[ReviewTarget], verify: bool = False) -> int:
+    total = chunks = 0
     for t in targets:
         lines = t.source.splitlines()
         for c in split_into_chunks(t.source):
             chars = sum(len(line) for line in lines[c.start - 1:c.end])
             total += int(min(chars, MAX_SOURCE_CHARS) * TOKENS_PER_CHAR) + TOKENS_PER_REQUEST_OVERHEAD
+            chunks += 1
+    if verify:
+        total += int(chunks * EXPECTED_FINDINGS_PER_CHUNK * VERIFY_TOKENS_PER_FINDING)
     return total
 
 
 def run_review(scores, sources: dict[str, str], reviewer: Reviewer, describe: Callable[[BaseException], str],
                fraction: float = DEFAULT_FRACTION, limit: int | None = DEFAULT_LIMIT,
                include_tests: bool = False, max_concurrency: int = DEFAULT_CONCURRENCY,
-               sleep: Callable[[float], None] = time.sleep) -> ReviewReport:
+               sleep: Callable[[float], None] = time.sleep,
+               make_verifier: Callable[[RepoIndex], Verifier] | None = None) -> ReviewReport:
     targets = build_targets(scores, sources, fraction, limit, include_tests)
-    graph = build_review_graph(reviewer, describe, sleep)
+    verifier = make_verifier(RepoIndex.build(sources)) if make_verifier and targets else None
+    graph = build_review_graph(reviewer, describe, sleep, verifier)
     state = graph.invoke(
-        {"targets": targets, "parts": [], "errors": [], "tokens": 0, "chars_read": 0, "files": [], "findings": []},
+        {"targets": targets, "parts": [], "errors": [], "tokens": 0, "chars_read": 0, "files": [], "findings": [],
+         "verdicts": [], "verify_tokens": 0},
         {"max_concurrency": max_concurrency},
     )
     if targets and not state["parts"] and state["errors"]:
@@ -189,4 +255,6 @@ def run_review(scores, sources: dict[str, str], reviewer: Reviewer, describe: Ca
         tokens=state["tokens"],
         chars_read=state["chars_read"],
         chars_total=sum(len(sources[p]) for p in eligible["file_path"]),
+        verify_tokens=state["verify_tokens"],
+        verified=verifier is not None,
     )

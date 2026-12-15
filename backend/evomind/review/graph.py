@@ -134,7 +134,7 @@ def build_review_graph(reviewer: Reviewer, describe: Callable[[BaseException], s
             outcome = VerifyOutcome(verdict="unverified", reason=message, evidence="", tokens=0)
         return {"verdicts": [{"position": task["position"], "verdict": outcome.verdict, "reason": outcome.reason,
                               "evidence": outcome.evidence, "trigger": outcome.trigger,
-                              "tokens": outcome.tokens}],
+                              "tokens": outcome.tokens, "usage": outcome.usage}],
                 "verify_tokens": outcome.tokens}
 
     def label(state: ReviewState) -> dict:
@@ -142,7 +142,7 @@ def build_review_graph(reviewer: Reviewer, describe: Callable[[BaseException], s
         return {"findings": [
             {**f, "verdict": by_position[i]["verdict"], "verdict_reason": by_position[i]["reason"],
              "evidence": by_position[i]["evidence"], "trigger": by_position[i]["trigger"],
-             "check_tokens": by_position[i]["tokens"]}
+             "check_tokens": by_position[i]["tokens"], "check_usage": by_position[i]["usage"]}
             for i, f in enumerate(state["findings"])
         ]}
 

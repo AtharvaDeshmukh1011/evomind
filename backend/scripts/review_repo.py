@@ -98,6 +98,7 @@ def review(args, provider, chat_model, method, reviewer, verify, checker_name, c
         print(f"Double-checked {len(report.findings)} findings ({report.verify_tokens:,} tokens): "
               f"{len(report.likely)} likely bugs, {len(report.possible)} possible issues, "
               f"{len(report.rejected)} dropped as false alarms.")
+        print_check_usage(report.findings)
     for part in report.partial:
         print(f"  partly reviewed {part['path']}: lines 1-{part['lines_reviewed']} of {part['lines_total']}")
     for error in report.errors:
@@ -130,6 +131,18 @@ def review(args, provider, chat_model, method, reviewer, verify, checker_name, c
     if fixes:
         out.write_text(json.dumps({**saved, "fixes": fixes}, indent=2), encoding="utf-8")
         print(f"\nSaved the fixes to {out}")
+
+
+def print_check_usage(findings: list[dict]) -> None:
+    usages = [f.get("check_usage") or {} for f in findings]
+    total = {k: sum(u.get(k, 0) for u in usages) for k in ("sent", "answer", "thinking", "cached", "rounds")}
+    spent = total["sent"] + total["answer"] + total["thinking"]
+    if not spent:
+        return
+    share = lambda n: f"{n / spent:.0%}"
+    print(f"  Check tokens: {share(total['sent'])} code and prompt sent ({total['cached']:,} of them cached), "
+          f"{share(total['thinking'])} model thinking, {share(total['answer'])} written answer; "
+          f"{total['rounds'] - len(usages)} of {len(usages)} checks asked for more code.")
 
 
 def fix_bugs(args, provider, method, checker_name, checker_model, path, report, sources) -> list[dict]:

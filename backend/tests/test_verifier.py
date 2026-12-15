@@ -120,7 +120,8 @@ def test_verifier_runs_one_lookup_round_then_decides():
     model = _ScriptedModel(messages=iter([]), answers=[_verdict("need_more", lookups=[lookup]),
                                                        _verdict("rejected", "pkg/scaffold.py", 8, proof=DEFAULTS)], seen=[])
     outcome = make_verifier(model, RepoIndex.build(SOURCES))(_finding())
-    assert outcome == VerifyOutcome(verdict="rejected", reason="r", evidence="pkg/scaffold.py:8", tokens=100)
+    assert outcome == VerifyOutcome(verdict="rejected", reason="r", evidence="pkg/scaffold.py:8", tokens=100,
+                                    usage={"sent": 2, "answer": 2, "thinking": 0, "cached": 0, "rounds": 2})
     assert len(model.seen) == 2 and "pkg/scaffold.py:8:" in model.seen[1][-1][1]
 
 
@@ -136,8 +137,8 @@ def _scores():
 
 
 def _reviewer(target, chunk):
-    findings = [Finding(line=11, severity="medium", category="null-check", title="t", explanation="e", fix_hint="h"),
-                Finding(line=14, severity="high", category="logic", title="t2", explanation="e", fix_hint="h")]
+    findings = [Finding(line=11, severity="medium", category="null-check", title="t", explanation="e", fix_hint="h", quote=""),
+                Finding(line=14, severity="high", category="logic", title="t2", explanation="e", fix_hint="h", quote="")]
     return ReviewOutcome(FileReview(summary="s", findings=findings), tokens=10, chars_read=1)
 
 
@@ -196,3 +197,11 @@ def test_findings_without_a_trigger_are_listed_as_possible():
 
     report = run_review(_scores(), SOURCES, _reviewer, describe=str, fraction=0.5, make_verifier=checker)
     assert report.likely == [] and len(report.possible) == 2 and len(report.kept) == 2
+
+
+def test_split_usage_separates_thinking_from_the_answer():
+    from evomind.review.verifier import split_usage
+    usage = {"input_tokens": 3000, "output_tokens": 900, "total_tokens": 3900,
+             "input_token_details": {"cache_read": 1024}, "output_token_details": {"reasoning": 700}}
+    assert split_usage(usage) == {"sent": 3000, "answer": 200, "thinking": 700, "cached": 1024}
+    assert split_usage({}) == {"sent": 0, "answer": 0, "thinking": 0, "cached": 0}

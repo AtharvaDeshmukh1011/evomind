@@ -78,6 +78,7 @@ class VerifyOutcome:
     evidence: str
     tokens: int
     trigger: str = ""
+    usage: dict = field(default_factory=dict)
 
 
 Verifier = Callable[[dict], VerifyOutcome]
@@ -237,29 +238,48 @@ def settle(verdict: Verdict, index: RepoIndex) -> tuple[str, str]:
     return "unsure", evidence
 
 
+USAGE_PARTS = ("sent", "answer", "thinking", "cached")
+
+
+def split_usage(usage: dict) -> dict:
+    output = usage.get("output_token_details") or {}
+    cached = (usage.get("input_token_details") or {}).get("cache_read", 0) or 0
+    thinking = output.get("reasoning", 0) or 0
+    return {"sent": int(usage.get("input_tokens", 0)), "answer": int(usage.get("output_tokens", 0)) - thinking,
+            "thinking": thinking, "cached": cached}
+
+
+def add_usage(first: dict, second: dict) -> dict:
+    return {k: first.get(k, 0) + second.get(k, 0) for k in USAGE_PARTS}
+
+
 def make_verifier(chat_model: BaseChatModel, index: RepoIndex, method: str | None = None) -> Verifier:
     options = {"method": method} if method else {}
     structured = chat_model.with_structured_output(Verdict, include_raw=True, **options)
 
-    def ask(messages) -> tuple[Verdict, int]:
+    def ask(messages) -> tuple[Verdict, int, dict]:
         answer = structured.invoke(messages)
         parsed = answer.get("parsed")
         if parsed is None:
             raise ValueError("The model's answer did not match the verdict format.")
         usage = getattr(answer.get("raw"), "usage_metadata", None) or {}
-        return parsed, int(usage.get("total_tokens", 0))
+        return parsed, int(usage.get("total_tokens", 0)), split_usage(usage)
 
     def verify(finding: dict) -> VerifyOutcome:
         messages = [("system", CHECKER_PROMPT),
                     ("human", f"{_finding_text(finding)}\n\nCode:\n\n{gather_context(finding, index)}")]
-        verdict, tokens = ask(messages)
+        verdict, tokens, usage = ask(messages)
+        rounds = 1
         if verdict.verdict == "need_more" and verdict.lookups:
             messages += [("ai", verdict.model_dump_json()),
                          ("human", f"Lookup results:\n\n{run_lookups(verdict.lookups, index)}\n\n{FINAL_NOTE}")]
-            verdict, more = ask(messages)
+            verdict, more, more_usage = ask(messages)
             tokens += more
+            usage = add_usage(usage, more_usage)
+            rounds = 2
         status, evidence = settle(verdict, index)
         trigger = verdict.trigger.strip() if status == "confirmed" else ""
-        return VerifyOutcome(verdict=status, reason=verdict.reason, evidence=evidence, tokens=tokens, trigger=trigger)
+        return VerifyOutcome(verdict=status, reason=verdict.reason, evidence=evidence, tokens=tokens, trigger=trigger,
+                             usage={**usage, "rounds": rounds})
 
     return verify

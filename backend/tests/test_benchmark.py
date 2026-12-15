@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from evomind.review.benchmark import hits, label_sample, measure, score, view, vote
+from evomind.review.benchmark import combine, hits, label_sample, measure, random_sets, score, view, vote
 from evomind.review.history import BugFix, changed_ranges, collect_fixes, line_map, map_ranges
 
 BUG = BugFix(commit="c1", date="2025-01-01", path="src/app.py", ranges=((10, 12),), message="fix crash")
@@ -114,3 +114,36 @@ def test_collect_fixes_maps_the_fixed_lines_back_to_the_snapshot(tmp_path):
     fixes = collect_fixes(str(repo), snapshot, day + timedelta(days=1), day + timedelta(days=40), {"src/app.py"})
     assert [(f.message, f.ranges) for f in fixes] == [("Fix crash on empty input", ((8, 8),))]
     assert BugFix.from_dict(fixes[0].to_dict()) == fixes[0]
+
+
+def _data(findings):
+    return {"repo": "r", "bugs": [BUG.to_dict(), OTHER.to_dict()], "top_files": ["src/app.py"],
+            "eligible_files": ["src/app.py", "src/util.py"], "runs": [_run(findings)]}
+
+
+def test_random_baseline_picks_as_many_files_as_the_riskiest_set():
+    chosen = random_sets(_data([]), trials=200)
+    assert all(len(files) == 1 for files in chosen)
+    assert {next(iter(files)) for files in chosen} == {"src/app.py", "src/util.py"}
+    report = score(_data([_finding(line=11), _finding("src/util.py", 40)]))
+    assert report["R"]["all"]["per_run"]["recall"]["mean"] == pytest.approx(0.5)
+    assert report["R"]["bugs_in_selected_files"] == pytest.approx(1)
+
+
+def test_same_bug_recall_needs_a_matching_judgement():
+    data = _data([_finding(line=11), _finding("src/util.py", 40)])
+    assert not score(data)["same_bug_checked"]
+    data["hit_checks"] = [{"path": "src/app.py", "line": 11, "title": "t", "commit": "c1", "same_bug": True},
+                          {"path": "src/util.py", "line": 40, "title": "t", "commit": "c2", "same_bug": False}]
+    report = score(data)
+    assert report["A"]["all"]["per_run"]["recall"]["mean"] == 1.0
+    assert report["A"]["all"]["per_run"]["recall_same"]["mean"] == 0.5
+
+
+def test_combine_pools_repositories_without_mixing_paths():
+    first, second = _data([_finding(line=11)]), _data([_finding("src/util.py", 40)])
+    pooled = combine([("one", first), ("two", second)])
+    assert len(pooled["bugs"]) == 4 and pooled["top_files"] == ["one/src/app.py", "two/src/app.py"]
+    report = score(pooled)
+    assert report["A"]["all"]["per_run"]["found"]["mean"] == 2
+    assert all(len(files) == 2 and {f.split("/")[0] for f in files} == {"one", "two"} for files in random_sets(pooled, 50))

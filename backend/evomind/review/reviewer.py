@@ -8,6 +8,10 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, Field
 
 MAX_SOURCE_CHARS = 16000
+OVERLAP_LINES = 10
+MAX_CHUNKS_PER_FILE = 10
+CUT_SEARCH_FROM = 0.6
+LINE_NUMBER_WIDTH = 8
 
 SYSTEM_PROMPT = (
     "You are a meticulous senior engineer doing a bug-focused code review of one file. "
@@ -16,6 +20,7 @@ SYSTEM_PROMPT = (
     "empty checks, off-by-one errors, unhandled exceptions, wrong conditions, resource leaks, race "
     "conditions, unsafe input handling. Ignore style, naming, formatting and missing docs. "
     "Report only problems you can tie to a specific numbered line in the code shown. "
+    "Long files are reviewed in parts; judge only the lines you are shown and do not guess about the rest. "
     "If you find nothing convincing, return an empty findings list; do not invent issues."
 )
 
@@ -34,7 +39,7 @@ class Finding(BaseModel):
 
 
 class FileReview(BaseModel):
-    summary: str = Field(description="One or two sentences on the file's overall bug risk")
+    summary: str = Field(description="One or two sentences on the bug risk of the code shown")
     findings: list[Finding] = Field(default_factory=list)
 
 
@@ -44,6 +49,14 @@ class ReviewTarget:
     source: str
     risk: float
     reasons: list[str]
+
+
+@dataclass(frozen=True)
+class Chunk:
+    start: int
+    end: int
+    part: int
+    parts: int
 
 
 @dataclass
@@ -57,46 +70,67 @@ class ReviewError(RuntimeError):
     pass
 
 
-Reviewer = Callable[[ReviewTarget], ReviewOutcome]
+Reviewer = Callable[[ReviewTarget, Chunk], ReviewOutcome]
 
 
-def numbered_source(source: str, max_chars: int = MAX_SOURCE_CHARS) -> tuple[str, int, bool]:
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _cut_point(lines: list[str], start: int, hard_end: int) -> int:
+    low = start + max(1, int((hard_end - start) * CUT_SEARCH_FROM))
+    candidates = [i for i in range(low, hard_end) if lines[i].strip() and not lines[i - 1].strip()]
+    if not candidates:
+        return hard_end
+    shallowest = min(_indent(lines[i]) for i in candidates)
+    return max(i for i in candidates if _indent(lines[i]) == shallowest)
+
+
+def split_into_chunks(source: str, max_chars: int = MAX_SOURCE_CHARS, overlap: int = OVERLAP_LINES,
+                      max_chunks: int = MAX_CHUNKS_PER_FILE) -> list[Chunk]:
     lines = source.splitlines()
-    shown, used = [], 0
-    for number, line in enumerate(lines, start=1):
-        row = f"{number:>5}| {line}"
-        if used + len(row) + 1 > max_chars and shown:
-            return "\n".join(shown), len(shown), True
-        shown.append(row)
-        used += len(row) + 1
-    return "\n".join(shown), len(shown), False
+    spans, start = [], 0
+    while start < len(lines) and len(spans) < max_chunks:
+        used, hard_end = 0, start
+        while hard_end < len(lines) and (used + len(lines[hard_end]) + LINE_NUMBER_WIDTH <= max_chars or hard_end == start):
+            used += len(lines[hard_end]) + LINE_NUMBER_WIDTH
+            hard_end += 1
+        end = len(lines) if hard_end >= len(lines) else _cut_point(lines, start, hard_end)
+        spans.append((start + 1, end))
+        if end >= len(lines):
+            break
+        start = end - overlap if end - overlap > start else end
+    return [Chunk(start=s, end=e, part=i, parts=len(spans)) for i, (s, e) in enumerate(spans, start=1)]
 
 
-def build_prompt(target: ReviewTarget) -> tuple[str, int, int]:
-    code, shown_lines, truncated = numbered_source(target.source)
-    source_chars = len("\n".join(target.source.splitlines()[:shown_lines]))
+def build_prompt(target: ReviewTarget, chunk: Chunk) -> tuple[str, int]:
+    lines = target.source.splitlines()[chunk.start - 1:chunk.end]
+    code = "\n".join(f"{n:>5}| {line}" for n, line in enumerate(lines, start=chunk.start))
     reasons = "; ".join(target.reasons) or "no single metric stands out"
-    note = f"\nOnly lines 1-{shown_lines} are shown; the file continues." if truncated else ""
+    total = len(target.source.splitlines())
+    part = (f"\nThis is part {chunk.part} of {chunk.parts}: lines {chunk.start}-{chunk.end} of {total}."
+            if chunk.parts > 1 or chunk.end < total else "")
     prompt = (
         f"File: {target.path}\n"
         f"Predicted chance of needing a bug fix within a year: {target.risk:.0%}\n"
-        f"Main reasons for the score: {reasons}\n{note}\n\n"
+        f"Main reasons for the score: {reasons}{part}\n\n"
         f"{code}"
     )
-    return prompt, shown_lines, source_chars
+    return prompt, len("\n".join(lines))
 
 
-def make_reviewer(chat_model: BaseChatModel) -> Reviewer:
-    structured = chat_model.with_structured_output(FileReview, include_raw=True)
+def make_reviewer(chat_model: BaseChatModel, method: str | None = None) -> Reviewer:
+    options = {"method": method} if method else {}
+    structured = chat_model.with_structured_output(FileReview, include_raw=True, **options)
 
-    def review(target: ReviewTarget) -> ReviewOutcome:
-        prompt, shown_lines, source_chars = build_prompt(target)
+    def review(target: ReviewTarget, chunk: Chunk) -> ReviewOutcome:
+        prompt, chars = build_prompt(target, chunk)
         answer = structured.invoke([("system", SYSTEM_PROMPT), ("human", prompt)])
         parsed = answer.get("parsed")
         if parsed is None:
             raise ReviewError("The model's answer did not match the review format.")
         usage = getattr(answer.get("raw"), "usage_metadata", None) or {}
-        parsed.findings = [f for f in parsed.findings if 1 <= f.line <= shown_lines]
-        return ReviewOutcome(review=parsed, tokens=int(usage.get("total_tokens", 0)), chars_read=source_chars)
+        parsed.findings = [f for f in parsed.findings if chunk.start <= f.line <= chunk.end]
+        return ReviewOutcome(review=parsed, tokens=int(usage.get("total_tokens", 0)), chars_read=chars)
 
     return review

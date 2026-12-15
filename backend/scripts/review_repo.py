@@ -4,12 +4,15 @@ import argparse
 import getpass
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from evomind.ingestion.repo_source import local_repo_path
 from evomind.pipeline import run_pipeline
+from evomind.review.fixer import MAX_ATTEMPTS, estimate_fix_tokens, prepare, run_fixes
 from evomind.review.graph import build_targets, estimate_tokens, run_review
 from evomind.review.select import DEFAULT_LIMIT
 from evomind.review.providers import (
@@ -21,8 +24,9 @@ from evomind.review.providers import (
     normalise_provider,
     structured_output_method,
 )
+from evomind.review.patcher import make_fixer
 from evomind.review.reviewer import ReviewError, make_reviewer
-from evomind.review.verifier import make_verifier
+from evomind.review.verifier import RepoIndex, make_verifier
 from scripts.run_pipeline import DATA_DIR, default_out_name
 
 KEY_ENV = "EVOMIND_LLM_KEY"
@@ -44,7 +48,13 @@ def main() -> None:
                         help="Skip the second check that looks at other code to weed out false alarms")
     parser.add_argument("--concurrency", type=int, default=None,
                         help="Files reviewed at the same time (default: 5, or 1 for Groq's free tier)")
+    parser.add_argument("--fix", action="store_true",
+                        help="Write a patch and a test for each confirmed bug and check them with the repository's tests")
+    parser.add_argument("--python", default=sys.executable,
+                        help="Python used to run the repository's tests (needs pytest and the repo's dependencies)")
     args = parser.parse_args()
+    if args.fix and args.no_verify:
+        parser.error("--fix needs the double-check, so it cannot be used with --no-verify.")
 
     provider = normalise_provider(args.provider)
     key = os.environ.get(KEY_ENV) or getpass.getpass(f"{provider} API key (input hidden): ")
@@ -53,10 +63,15 @@ def main() -> None:
     reviewer = make_reviewer(chat_model, method)
     verify = not args.no_verify
     checker_name = args.check_model or check_model(provider, args.model)
-    checker_model = make_chat_model(provider, key, checker_name) if verify else None
+    checker_model = make_chat_model(provider, key, checker_name) if verify or args.fix else None
 
+    with local_repo_path(args.repo) as path:
+        review(args, provider, chat_model, method, reviewer, verify, checker_name, checker_model, path)
+
+
+def review(args, provider, chat_model, method, reviewer, verify, checker_name, checker_model, path) -> None:
     print(f"Analysing {args.repo} ...")
-    result = run_pipeline(repo=args.repo, on_progress=lambda message: print(f"  {message}"))
+    result = run_pipeline(repo=path, on_progress=lambda message: print(f"  {message}"))
 
     targets = build_targets(result.file_risk_scores, result.latest_snapshots, args.fraction,
                             args.limit or None, args.include_tests)
@@ -107,9 +122,43 @@ def main() -> None:
 
     DATA_DIR.mkdir(exist_ok=True)
     out = DATA_DIR / f"{default_out_name(args.repo)}_review.json"
-    out.write_text(json.dumps({"provider": provider, "model": args.model,
-                                "check_model": checker_name if verify else None, **report.to_dict()}, indent=2), encoding="utf-8")
+    saved = {"provider": provider, "model": args.model, "check_model": checker_name if verify else None,
+             **report.to_dict()}
+    out.write_text(json.dumps(saved, indent=2), encoding="utf-8")
     print(f"\nSaved {out}")
+    fixes = fix_bugs(args, provider, method, checker_name, checker_model, path, report, result.latest_snapshots)
+    if fixes:
+        out.write_text(json.dumps({**saved, "fixes": fixes}, indent=2), encoding="utf-8")
+        print(f"\nSaved the fixes to {out}")
+
+
+def fix_bugs(args, provider, method, checker_name, checker_model, path, report, sources) -> list[dict]:
+    bugs = [f for f in report.findings if f.get("verdict", "confirmed") == "confirmed"]
+    if not args.fix or not bugs:
+        return []
+    estimate = estimate_fix_tokens(len(bugs))
+    print(f"\nFix plan: {len(bugs)} confirmed bugs with {checker_name}, up to {MAX_ATTEMPTS} tries each, "
+          f"about {estimate:,} tokens at most. This runs the repository's tests and AI-written tests on this computer.")
+    if not args.yes and input("Continue? [y/N] ").strip().lower() != "y":
+        return []
+    commit = subprocess.run(["git", "-C", path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    print("Running the existing tests once to see what already fails ...")
+    space = prepare(path, commit, args.python)
+    if isinstance(space, str):
+        print(f"  {space}")
+        return [{**b, "fix": {"status": "tests_unavailable", "note": space}} for b in bugs]
+    print(f"  {space.baseline.total} tests, {len(space.baseline.failed)} already failing.")
+    fixer = make_fixer(checker_model, RepoIndex.build(sources), method)
+    results, tokens = run_fixes(bugs, space, fixer, describe=lambda exc: describe_error(provider, exc),
+                                on_progress=lambda m: print(f"  {m}"))
+    print(f"\nFixes ({tokens:,} tokens):")
+    for bug, fix in zip(bugs, results):
+        print(f"\n[{fix['status']}] {bug['path']}:{bug['line']}  {bug['title']}  ({fix['attempts']} tries)")
+        print(f"  {fix.get('summary', '')}")
+        print(f"  {fix['note'].splitlines()[0] if fix['note'] else ''}")
+        if fix["status"] in ("fixed", "no_regression") and fix["diff"]:
+            print("\n".join(f"    {line}" for line in fix["diff"].splitlines()))
+    return [{**b, "fix": f} for b, f in zip(bugs, results)]
 
 
 if __name__ == "__main__":

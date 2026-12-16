@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
 API = "https://api.github.com"
 COMMENT_MARKER = "<!-- evomind-risk-report -->"
+REVIEW_MARKER = "<!-- evomind-ai-review -->"
 _REPO_URL = re.compile(r"^(?:https?://github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
 
 
@@ -22,6 +25,7 @@ class ChangedFile:
     path: str
     status: str
     previous_path: str | None = None
+    patch: str | None = None
 
 
 def parse_repo(url: str) -> tuple[str, str]:
@@ -82,14 +86,24 @@ class GitHubClient:
 
     def pull_request_files(self, owner: str, repo: str, number: int) -> list[ChangedFile]:
         return [
-            ChangedFile(path=f["filename"], status=f["status"], previous_path=f.get("previous_filename"))
+            ChangedFile(path=f["filename"], status=f["status"], previous_path=f.get("previous_filename"),
+                        patch=f.get("patch"))
             for f in self._paginate(f"/repos/{owner}/{repo}/pulls/{number}/files")
         ]
 
-    def upsert_comment(self, owner: str, repo: str, number: int, body: str) -> dict:
+    def file_at(self, full_name: str, path: str, ref: str) -> str | None:
+        try:
+            item = self._request("GET", f"/repos/{full_name}/contents/{urllib.parse.quote(path)}?ref={ref}")
+        except GitHubError:
+            return None
+        if not isinstance(item, dict) or item.get("encoding") != "base64":
+            return None
+        return base64.b64decode(item["content"]).decode("utf-8", errors="replace")
+
+    def upsert_comment(self, owner: str, repo: str, number: int, body: str, marker: str = COMMENT_MARKER) -> dict:
         if not self.token:
             raise GitHubError("Posting a comment needs GITHUB_TOKEN with pull-request write access.")
         for comment in self._paginate(f"/repos/{owner}/{repo}/issues/{number}/comments"):
-            if COMMENT_MARKER in (comment.get("body") or ""):
+            if marker in (comment.get("body") or ""):
                 return self._request("PATCH", f"/repos/{owner}/{repo}/issues/comments/{comment['id']}", {"body": body})
         return self._request("POST", f"/repos/{owner}/{repo}/issues/{number}/comments", {"body": body})

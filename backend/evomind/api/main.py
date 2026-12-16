@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import queue
+import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -19,13 +21,39 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from evomind.ingestion.repo_source import is_remote
-from evomind.integrations.github import GitHubClient, GitHubError, parse_repo, verify_signature
+from evomind.ingestion.repo_source import is_remote, local_repo_path
+from evomind.integrations.github import REVIEW_MARKER, GitHubClient, GitHubError, parse_repo, verify_signature
 from evomind.llm.recommend import RecommendationError, generate_recommendation
 from evomind.ml.rolling_origin import run_rolling_origin_evaluation
 from evomind.ml.train import FEATURE_COLUMNS
 from evomind.pipeline import PipelineResult, run_pipeline
 from evomind.pr_risk import build_pr_report, render_comment, report_to_dict
+from evomind.review.fixer import prepare, run_fixes
+from evomind.review.graph import build_targets, estimate_tokens, run_review
+from evomind.review.patcher import make_fixer
+from evomind.review.pr_review import (
+    MAX_PR_FILES,
+    PRReview,
+    changed_lines,
+    posix,
+    pr_targets,
+    render_review_comment,
+    review_pull_request,
+    review_to_dict,
+    reviewable,
+)
+from evomind.review.providers import (
+    DEFAULT_MODELS,
+    check_model,
+    default_concurrency,
+    describe_error,
+    make_chat_model,
+    normalise_provider,
+    structured_output_method,
+)
+from evomind.review.reviewer import ReviewError, make_reviewer
+from evomind.review.select import DEFAULT_LIMIT, eligible_files
+from evomind.review.verifier import RepoIndex, make_verifier
 
 load_dotenv()
 
@@ -609,3 +637,228 @@ async def github_webhook(request: Request, background: BackgroundTasks) -> dict:
 @app.get("/webhook/github/recent")
 def github_webhook_recent() -> list:
     return list(_webhook_log)
+
+
+REVIEW_ENABLED = not PUBLIC or os.environ.get("EVOMIND_PUBLIC_REVIEW") == "1"
+FIX_ENABLED = not PUBLIC
+SNIPPET_RADIUS = 3
+MAX_KEY_CHARS = 400
+
+
+class ReviewPlanRequest(BaseModel):
+    repo: str
+    provider: str = "openai"
+    model: str | None = Field(None, max_length=100)
+    fraction: float = Field(0.10, gt=0, le=1)
+
+
+class ReviewRequest(ReviewPlanRequest):
+    api_key: str = ""
+
+
+class FindingIn(BaseModel):
+    path: str
+    line: int = Field(..., ge=1)
+    severity: str
+    category: str
+    title: str
+    explanation: str
+    fix_hint: str
+    trigger: str = ""
+
+
+class FixRequest(BaseModel):
+    repo: str
+    provider: str = "openai"
+    model: str | None = Field(None, max_length=100)
+    api_key: str = ""
+    finding: FindingIn
+
+
+class PRReviewRequest(BaseModel):
+    repo: str
+    pr_number: int = Field(..., ge=1)
+    provider: str = "openai"
+    model: str | None = Field(None, max_length=100)
+    api_key: str = ""
+    post_comment: bool = False
+
+
+def _require_review() -> None:
+    if not REVIEW_ENABLED:
+        raise HTTPException(status_code=403, detail="AI review is switched off on this public server. "
+                                                    "Run EvoMind locally to review with your own API key.")
+
+
+def _review_result(repo: str, emit: Callable[[str, str], None] = lambda kind, message: None) -> PipelineResult:
+    with _cache_lock:
+        result = _last_result.get(repo)
+    if result is not None:
+        return result
+    return _run_analysis(repo, DEFAULT_HORIZON_DAYS, DEFAULT_TRAIN_FRACTION, False, emit)
+
+
+def _models(provider: str, model: str | None) -> tuple[str, str]:
+    name = normalise_provider(provider)
+    review = model or DEFAULT_MODELS[name]
+    return review, check_model(name, model)
+
+
+def _key(api_key: str) -> str:
+    key = api_key.strip()
+    if not key or len(key) > MAX_KEY_CHARS or any(c.isspace() for c in key):
+        raise ValueError("Paste a valid API key for the chosen provider.")
+    return key
+
+
+def _scrub(text: str, key: str) -> str:
+    return text.replace(key, "***") if key else text
+
+
+def _keyed_stream(api_key: str, job: Callable[[str, Callable[[str, str], None]], dict]) -> StreamingResponse:
+    def run(emit: Callable[[str, str], None]) -> dict:
+        key = ""
+        try:
+            key = _key(api_key)
+            return json.loads(_scrub(json.dumps(job(key, emit)), key))
+        except (ValueError, ReviewError, GitHubError) as exc:
+            raise ValueError(_scrub(str(exc), key)) from None
+        except Exception as exc:
+            raise ValueError(_scrub(f"Unexpected error: {exc}", key)) from None
+
+    return _stream_job(run)
+
+
+def _context(sources: dict[str, str], finding: dict) -> dict:
+    lines = (sources.get(finding["path"]) or "").splitlines()
+    start = max(1, finding["line"] - SNIPPET_RADIUS)
+    return {"start": start, "lines": lines[start - 1:finding["line"] + SNIPPET_RADIUS]}
+
+
+@app.get("/review/config")
+def review_config() -> dict:
+    return {"enabled": REVIEW_ENABLED, "fixes": FIX_ENABLED, "providers": list(DEFAULT_MODELS),
+            "models": {p: {"review": m, "check": check_model(p)} for p, m in DEFAULT_MODELS.items()}}
+
+
+@app.post("/review/plan")
+def review_plan(req: ReviewPlanRequest) -> dict:
+    _require_review()
+    try:
+        provider = normalise_provider(req.provider)
+        review_model, checker = _models(provider, req.model)
+        result = _review_result(req.repo)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    scores, sources = result.file_risk_scores, result.latest_snapshots
+    targets = build_targets(scores, sources, req.fraction, DEFAULT_LIMIT)
+    return {"files": [{"path": posix(t.path), "risk": t.risk} for t in targets],
+            "files_total": len(eligible_files(scores, sources)), "estimate_tokens": estimate_tokens(targets, True),
+            "provider": provider, "review_model": review_model, "check_model": checker, "limit": DEFAULT_LIMIT}
+
+
+@app.post("/review/stream")
+def review_stream(req: ReviewRequest) -> StreamingResponse:
+    _require_review()
+
+    def job(key: str, emit: Callable[[str, str], None]) -> dict:
+        provider = normalise_provider(req.provider)
+        review_model, checker = _models(provider, req.model)
+        result = _review_result(req.repo, emit)
+        scores, sources = result.file_risk_scores, result.latest_snapshots
+        method = structured_output_method(provider)
+        reviewer = make_reviewer(make_chat_model(provider, key, review_model), method)
+        checker_model = make_chat_model(provider, key, checker)
+        emit("progress", "Reading the riskiest files…")
+        report = run_review(scores, sources, reviewer, describe=lambda exc: describe_error(provider, exc),
+                            fraction=req.fraction, limit=DEFAULT_LIMIT,
+                            max_concurrency=default_concurrency(provider),
+                            make_verifier=lambda index: make_verifier(checker_model, index, method),
+                            progress=lambda message: emit("progress", message))
+        findings = [{**f, "path": posix(f["path"]), "context": _context(sources, f)} for f in report.findings]
+        return {**report.to_dict(), "findings": findings, "provider": provider, "review_model": review_model,
+                "check_model": checker, "fixes_enabled": FIX_ENABLED,
+                "errors": [{**e, "path": posix(e["path"])} for e in report.errors]}
+
+    return _keyed_stream(req.api_key, job)
+
+
+@app.post("/review/fix")
+def review_fix(req: FixRequest) -> StreamingResponse:
+    if not FIX_ENABLED:
+        raise HTTPException(status_code=403, detail="Fixes run the repository's tests, so they are switched off "
+                                                    "on this public server. Run EvoMind locally, or use the "
+                                                    "EvoMind GitHub Action on your own repository.")
+
+    def job(key: str, emit: Callable[[str, str], None]) -> dict:
+        provider = normalise_provider(req.provider)
+        _, checker = _models(provider, req.model)
+        result = _review_result(req.repo, emit)
+        sources = {posix(p): s for p, s in result.latest_snapshots.items()}
+        finding = req.finding.model_dump()
+        finding["path"] = posix(finding["path"])
+        if finding["path"] not in sources:
+            raise ValueError(f"{finding['path']} is not part of the analysed repository.")
+        with local_repo_path(req.repo) as path:
+            commit = subprocess.run(["git", "-C", path, "rev-parse", "HEAD"], capture_output=True,
+                                    text=True).stdout.strip()
+            emit("progress", "Running the existing tests once…")
+            space = prepare(path, commit, sys.executable)
+            if isinstance(space, str):
+                return {"status": "tests_unavailable", "note": space, "diff": "", "summary": ""}
+            fixer = make_fixer(make_chat_model(provider, key, checker), RepoIndex.build(sources),
+                               structured_output_method(provider))
+            emit("progress", "Writing a fix and a test, then running the tests…")
+            results, tokens = run_fixes([finding], space, fixer, describe=lambda exc: describe_error(provider, exc),
+                                        on_progress=lambda message: emit("progress", message))
+        fix = results[0]
+        return {k: fix.get(k, "") for k in ("status", "summary", "note", "diff", "attempts")} | {"tokens": tokens}
+
+    return _keyed_stream(req.api_key, job)
+
+
+@app.post("/pr-review/stream")
+def pr_review_stream(req: PRReviewRequest) -> StreamingResponse:
+    _require_review()
+    if PUBLIC and req.post_comment:
+        raise HTTPException(status_code=403, detail="Posting comments is switched off on the public demo.")
+
+    def job(key: str, emit: Callable[[str, str], None]) -> dict:
+        provider = normalise_provider(req.provider)
+        review_model, checker = _models(provider, req.model)
+        owner, name = parse_repo(req.repo)
+        client = GitHubClient(os.environ.get("GITHUB_TOKEN"))
+        emit("progress", "Reading the pull request…")
+        pull = client.pull_request(owner, name, req.pr_number)
+        head_sha = pull["head"]["sha"]
+        head_repo = (pull["head"].get("repo") or {}).get("full_name") or f"{owner}/{name}"
+        changed = client.pull_request_files(owner, name, req.pr_number)
+        result = _analysis_for(req.repo)
+        wanted = [c for c in changed if reviewable(c)][:MAX_PR_FILES * 2]
+        emit("progress", f"Fetching {len(wanted)} changed files at {head_sha[:7]}…")
+        head_sources = {posix(c.path): text for c in wanted
+                        if (text := client.file_at(head_repo, posix(c.path), head_sha)) is not None}
+        targets, skipped = pr_targets(changed, head_sources, result.file_risk_scores)
+        if not targets:
+            raise ValueError("This pull request changes no source files EvoMind can review.")
+        method = structured_output_method(provider)
+        reviewer = make_reviewer(make_chat_model(provider, key, review_model), method)
+        checker_model = make_chat_model(provider, key, checker)
+        report = review_pull_request(targets, result.latest_snapshots, head_sources, reviewer,
+                                     describe=lambda exc: describe_error(provider, exc),
+                                     make_verifier=lambda index: make_verifier(checker_model, index, method),
+                                     max_concurrency=default_concurrency(provider),
+                                     progress=lambda message: emit("progress", message))
+        review = PRReview(repo=f"{owner}/{name}", number=req.pr_number, head_sha=head_sha, report=report,
+                          changed={posix(c.path): changed_lines(c.patch) for c in changed}, skipped=skipped,
+                          review_model=review_model, check_model=checker)
+        body = render_review_comment(review)
+        url = None
+        if req.post_comment:
+            url = (client.upsert_comment(owner, name, req.pr_number, body, marker=REVIEW_MARKER) or {}).get("html_url")
+        data = review_to_dict(review)
+        data["findings"] = [{**f, "path": posix(f["path"]), "context": _context(head_sources, {**f, "path": posix(f["path"])})}
+                            for f in data["findings"]]
+        return {**data, "comment_markdown": body, "comment_url": url}
+
+    return _keyed_stream(req.api_key, job)

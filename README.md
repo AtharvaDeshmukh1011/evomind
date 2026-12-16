@@ -157,7 +157,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pytest -e .        # your project and its test dependencies
-      - uses: AtharvaDeshmukh1011/evomind@evomind-2
+      - uses: AtharvaDeshmukh1011/evomind@v1
         with:
           api-key: ${{ secrets.OPENAI_API_KEY }}
           provider: openai                 # or anthropic, groq, gemini

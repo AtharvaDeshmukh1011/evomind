@@ -234,7 +234,16 @@ export function restore(message) {
   }
 }
 
-if (!location.search.includes('sample')) {
+const hasWebGL = (() => {
+  try {
+    const probe = document.createElement('canvas');
+    return !!(probe.getContext('webgl2') || probe.getContext('webgl'));
+  } catch (_) {
+    return false;
+  }
+})();
+
+if (hasWebGL && !location.search.includes('sample')) {
   import('/static/vendor/three.module.js')
     .then(THREE => startFigure(THREE, figCanvas, { place, still: reduce, colors, dark: isDark }))
     .then(f => {

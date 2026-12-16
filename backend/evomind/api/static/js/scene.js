@@ -1,6 +1,6 @@
 import { reduce, clamp, smooth, flags } from './shared.js?v=1';
 import { play, loop } from './sound.js?v=2';
-import { dive, restore } from './front.js?v=7';
+import { dive, restore } from './front.js?v=8';
 const app = document.getElementById('app');
 const canvas = document.getElementById('city');
 const hero = document.getElementById('hero');
@@ -161,6 +161,15 @@ toTop.addEventListener('click', () => {
   else scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
 });
 
+const hasWebGL = (() => {
+  try {
+    const probe = document.createElement('canvas');
+    return !!(probe.getContext('webgl2') || probe.getContext('webgl'));
+  } catch (_) {
+    return false;
+  }
+})();
+
 const [LenisMod, THREE] = reduce ? [null, null] : (await Promise.allSettled([
   import('/static/vendor/lenis.mjs'),
   import('/static/vendor/three.module.js'),
@@ -171,7 +180,7 @@ if (LenisMod) {
   requestAnimationFrame(lenisRaf);
 }
 
-if (!THREE) {
+if (!THREE || !hasWebGL) {
   canvas.hidden = true;
   motionToggle.hidden = true;
 } else {

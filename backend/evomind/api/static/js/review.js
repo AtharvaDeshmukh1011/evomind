@@ -172,7 +172,7 @@
       </div></section>
       <section class="section">
         <div class="section-head"><div><h2>Likely bugs to check</h2>
-          <p class="meta">The checker (${escapeHtml(data.check_model || 'a stronger model')}) found a realistic way to trigger each one. Treat them as leads: in EvoMind’s own benchmark about 1 in 4 was a real bug. This review used ${tokens.toLocaleString()} tokens.${saved ? ` This is a saved example review${data.commit ? ` of commit <code>${escapeHtml(data.commit.slice(0, 7))}</code>` : ''}${data.with_fixes ? ', with fixes checked against the repository’s tests' : ''}.` : ''}</p></div></div>
+          <p class="meta">The checker (${escapeHtml(data.check_model || 'a stronger model')}) found a realistic way to trigger each one. Treat them as leads, not verdicts: in a small test on one project, about 1 in 4 turned out to be real. This review used ${tokens.toLocaleString()} tokens.${saved ? ` This is a saved example review${data.commit ? ` of commit <code>${escapeHtml(data.commit.slice(0, 7))}</code>` : ''}${data.with_fixes ? ', with fixes checked against the repository’s tests' : ''}.` : ''}</p></div></div>
         <div class="findings">${likely.map((f) => card(f, findings.indexOf(f), canFix)).join('') || '<p class="muted">No likely bugs in the files reviewed.</p>'}</div>
         ${possible.length ? `<details class="more"><summary>Possible issues (${possible.length})</summary><ul>${listItems(possible)}</ul></details>` : ''}
         ${dropped.length ? `<details class="more"><summary>Dropped as false alarms (${dropped.length})</summary><ul>${listItems(dropped)}</ul></details>` : ''}

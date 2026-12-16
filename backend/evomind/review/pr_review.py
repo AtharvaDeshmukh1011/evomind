@@ -163,8 +163,8 @@ def render_review_comment(pr: PRReview) -> str:
                       f"{' …' if len(pr.skipped) > 10 else ''}</sub>"]
     tokens = report.tokens + report.verify_tokens
     lines += ["", f"<sub>Reviewed with {clean(pr.review_model, 60)}, checked by {clean(pr.check_model, 60)}, "
-                  f"{tokens:,} tokens. Likely bugs are leads, not verdicts: in EvoMind's own benchmark about "
-                  "1 in 4 was a real bug.</sub>"]
+                  f"{tokens:,} tokens. Likely bugs are leads, not verdicts: in a small test on one project, "
+                  "about 1 in 4 turned out to be real.</sub>"]
     body = "\n".join(lines)
     return body if len(body) <= MAX_COMMENT_CHARS else body[:MAX_COMMENT_CHARS] + "\n\n… (comment cut short)"
 

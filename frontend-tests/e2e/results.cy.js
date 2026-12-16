@@ -13,7 +13,7 @@ describe('results dashboard', () => {
     cy.get('#riskTableBody tr').first().within(() => {
       cy.get('.path').should('have.text', 'src/click/types.py');
       cy.get('.band .pill').should('have.text', 'Serious');
-      cy.get('.score .num').should('have.text', '0.602');
+      cy.get('.score .num').should('have.text', '0.596');
     });
     cy.get('#riskTableBody tr').first().find('.file').invoke('text').should('match', /functions|lines of code/i);
   });

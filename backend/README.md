@@ -139,6 +139,20 @@ GITHUB_WEBHOOK_SECRET=your_webhook_secret_here   # needed for /webhook/github; t
 
 Use a fine-grained token restricted to your own repository, with *Pull requests: Read and write*. Every webhook request is verified with HMAC-SHA256 against the secret, and unsigned or forged requests are rejected with `401`. Without a secret, the webhook endpoint is disabled (`503`). GitHub cannot reach `localhost`, so to try webhooks locally, expose the server with a tunnel such as `ngrok http 8000` and use the public URL it prints.
 
+## AI review, tested fixes and the GitHub Action
+
+Everything here is opt-in and runs on the user's own LLM key (`evomind/review/`, built with LangGraph). The key goes in a POST body or a hidden prompt, never a URL, and is never stored, logged or echoed in errors.
+
+**Review** (`reviewer.py`, `graph.py`). The riskiest files (10% by default, at most 25) are split into chunks and read in parallel. Each finding must quote its line; the quote is used to snap the finding to the right line, and findings outside the chunk are dropped.
+
+**Checker** (`verifier.py`). A stronger model gets each finding plus search and read access to the rest of the repository. It must return *confirmed* with a realistic trigger, *rejected* with a quoted line that proves the finding impossible, or *unsure*. Confirmed findings are shown as likely bugs, and so are findings the checker could not reach (for example after an API error), marked *unverified*.
+
+**Fixer** (`patcher.py`, `fixer.py`, `testrun.py`). For each likely bug, the model writes search-and-replace edits and one new test. The edits must match exactly once, may not touch tests or config, and must still parse. Each attempt runs in a separate git worktree: the new test must fail before the fix and pass after it, and the full suite must not gain failures. A failed attempt is retried once with the test output as feedback. API keys and tokens are removed from the environment of every test run.
+
+**Benchmark** (`history.py`, `benchmark.py`, `hitcheck.py`, `scripts/benchmark_review.py`). The repository is reviewed as it was a year ago and the findings are compared with the bug fixes made afterwards: a hit is the same file within three lines. A judge model and a re-run of EvoMind's test against the maintainers' fix then check whether a hit is the same bug. Random files of the same count give the baseline. Results are in the main README.
+
+**Pull requests** (`pr_review.py`, `action.py`, `/action.yml`). The files a pull request changes are read at its head commit, and only findings on the changed lines are headlined. The GitHub Action runs review, fixes and the repository's tests on GitHub's runner and keeps one comment per pull request up to date. On the public server, review is off unless `EVOMIND_PUBLIC_REVIEW=1`, and fixes are always off, because they run untrusted code.
+
 ## Tests
 
 ```bash
@@ -164,7 +178,8 @@ EvoMind is built for local, single-operator use (a laptop demo, a personal dev t
 **What's actually safe today:**
 - The core pipeline (mining commits, computing code metrics, building the dependency graph, training/scoring the model) runs **entirely locally**: no network calls at all beyond the initial `git clone` of the repo itself.
 - Git subprocess calls use argument lists (`subprocess.run(["git", "clone", ...])`), never a shell string, so a malicious repo URL can't inject shell commands.
-- Only two features send anything off the machine: the "AI recommendation" button and the "LLM-assisted SZZ" checkbox, both opt-in per click/toggle, both now explicitly labeled in the UI with exactly what gets sent and where (a file's source/metrics, or a commit's diff, to Groq's API).
+- Only the opt-in LLM features send anything off the machine: the "AI recommendation" button and the "LLM-assisted SZZ" checkbox (a file's source and metrics, or a commit's diff, to Groq), and the AI review (the source of the files it reads, to the provider the user picks, with the user's own key).
+- AI fixes run the repository's tests and AI-written tests. That is code execution, so it is refused when `EVOMIND_PUBLIC=1` and the test runs get an environment without API keys or tokens.
 
 **Hardening already in place, closing gaps a real deployment would hit:**
 - `CORSMiddleware` is scoped to `localhost`/`127.0.0.1`, not `allow_origins=["*"]`: a wildcard would let any website's JavaScript call this API from a visitor's browser if it were ever network-reachable.

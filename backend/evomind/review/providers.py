@@ -75,9 +75,15 @@ def default_concurrency(provider: str) -> int:
     return PROVIDER_CONCURRENCY.get(provider, DEFAULT_CONCURRENCY)
 
 
+NO_CREDIT = ("insufficient_quota", "exceeded your current quota", "credit balance is too low", "billing")
+
+
 def classify_error(exc: BaseException) -> str:
     kind = type(exc).__name__.lower()
     status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    text = f"{exc} {getattr(exc, 'code', '')} {getattr(exc, 'body', '')}".lower()
+    if any(sign in text for sign in NO_CREDIT):
+        return "no_credit"
     if status in (401, 403) or "authentication" in kind or "permission" in kind:
         return "auth"
     if status == 413:
@@ -130,6 +136,9 @@ def describe_error(provider: str, exc: BaseException) -> str:
         if hinted is not None and hinted > LONG_WAIT_SECONDS:
             return f"Your {label} usage limit is used up for now. Try again in about {round(hinted / 60)} minutes."
         return f"{label} rate-limited the request. Wait a minute or review fewer files."
+    if kind == "no_credit":
+        return (f"Your {label} account has no credit left or has reached its spending limit. "
+                f"Add credit on the {label} billing page, then try again.")
     if kind == "model":
         return f"{label} does not offer the requested model to this key."
     if kind == "too_large":

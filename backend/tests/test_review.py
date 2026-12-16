@@ -417,3 +417,21 @@ def test_snap_line_moves_a_finding_to_the_quoted_code():
     assert snap_line("no such code", 2, lines, chunk) == 2
     assert snap_line("y", 4, lines, chunk) == 4
     assert snap_line("return y / x", 1, lines, Chunk(start=4, end=6, part=2, parts=2)) == 6
+
+
+class RateLimitWithCode(Exception):
+    status_code = 429
+    code = "insufficient_quota"
+
+
+def test_an_empty_account_is_explained_at_once_without_retrying():
+    calls = []
+
+    def reviewer(target, chunk):
+        calls.append(1)
+        raise RateLimitWithCode("Error code: 429")
+
+    with pytest.raises(ReviewError, match="no credit left"):
+        run_review(_scores(), _sources(), reviewer, describe=lambda e: describe_error("openai", e),
+                   fraction=0.05, sleep=lambda s: pytest.fail("should not wait"))
+    assert len(calls) == 1

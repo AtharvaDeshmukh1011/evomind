@@ -93,7 +93,7 @@ def review(args, provider, chat_model, method, reviewer, verify, checker_name, c
           f"{', tests included' if args.include_tests else ', tests skipped'}"
           f"{f', findings double-checked with {checker_name}' if verify else ''}), about {estimate:,} tokens.")
     if estimate > CONFIRM_ABOVE_TOKENS and not args.yes:
-        if input("That is a large review. Continue? [y/N] ").strip().lower() != "y":
+        if ask("That is a large review. Continue? [y/N] ").strip().lower() != "y":
             sys.exit("Cancelled.")
     try:
         report = run_review(result.file_risk_scores, result.latest_snapshots, reviewer,
@@ -150,7 +150,8 @@ def review(args, provider, chat_model, method, reviewer, verify, checker_name, c
         target = STATIC_DIR / example_path(args.repo)
         target.write_text(json.dumps(example), encoding="utf-8")
         analysis = STATIC_DIR / example_path(args.repo).replace(".review.json", ".json")
-        analysis.write_text(_build_analyze_response(result, SAMPLE_TOP_N).model_dump_json(), encoding="utf-8")
+        response = _build_analyze_response(result, SAMPLE_TOP_N).model_copy(update={"repo": args.repo})
+        analysis.write_text(response.model_dump_json(), encoding="utf-8")
         print(f"Saved the public demo example to {target}\nand the matching analysis to {analysis}")
 
 
@@ -173,7 +174,7 @@ def fix_bugs(args, provider, method, checker_name, checker_model, path, report, 
     estimate = estimate_fix_tokens(len(bugs))
     print(f"\nFix plan: {len(bugs)} confirmed bugs with {checker_name}, up to {MAX_ATTEMPTS} tries each, "
           f"about {estimate:,} tokens at most. This runs the repository's tests and AI-written tests on this computer.")
-    if not args.yes and input("Continue? [y/N] ").strip().lower() != "y":
+    if not args.yes and ask("Continue? [y/N] ").strip().lower() != "y":
         return []
     commit = subprocess.run(["git", "-C", path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     print("Running the existing tests once to see what already fails ...")
@@ -193,6 +194,23 @@ def fix_bugs(args, provider, method, checker_name, checker_model, path, report, 
         if fix["status"] in ("fixed", "no_regression") and fix["diff"]:
             print("\n".join(f"    {line}" for line in fix["diff"].splitlines()))
     return [{**b, "fix": f} for b, f in zip(bugs, results)]
+
+
+def drop_pending_keys() -> None:
+    if not sys.stdin.isatty():
+        return
+    if os.name == "nt":
+        import msvcrt
+        while msvcrt.kbhit():
+            msvcrt.getwch()
+    else:
+        import termios
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+
+
+def ask(question: str) -> str:
+    drop_pending_keys()
+    return input(question)
 
 
 def example_path(repo: str) -> str | None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 
@@ -70,3 +71,50 @@ def test_queue_runs_one_analysis_at_a_time_and_reports_position():
     second.join()
     assert order == ["a-start", "a-end", "b-start", "b-end"]
     assert any("#1 in line" in m for m in messages)
+
+
+def test_two_analyses_run_together_and_a_third_waits(monkeypatch):
+    monkeypatch.setattr(main, "MAX_PARALLEL", 2)
+    order, messages, gate = [], [], threading.Event()
+
+    def job(name, wait):
+        with main._turn(messages.append):
+            order.append(f"{name}-start")
+            if wait:
+                gate.wait(2)
+            order.append(f"{name}-end")
+
+    first = threading.Thread(target=job, args=("a", True))
+    second = threading.Thread(target=job, args=("b", True))
+    first.start()
+    second.start()
+    time.sleep(0.1)
+    assert sorted(order) == ["a-start", "b-start"]
+    third = threading.Thread(target=job, args=("c", False))
+    third.start()
+    time.sleep(0.1)
+    assert "c-start" not in order and any("#1 in line" in m for m in messages)
+    gate.set()
+    for t in (first, second, third):
+        t.join()
+    assert order.index("c-start") > min(order.index("a-end"), order.index("b-end"))
+
+
+def test_slow_streams_send_keep_alive_comments(monkeypatch):
+    monkeypatch.setattr(main, "HEARTBEAT_SECONDS", 0.05)
+    gate = threading.Event()
+
+    def job(emit):
+        gate.wait(1)
+        return {"ok": True}
+
+    async def collect():
+        chunks = []
+        async for chunk in main._stream_job(job).body_iterator:
+            chunks.append(chunk)
+            if len(chunks) == 2:
+                gate.set()
+        return chunks
+
+    chunks = asyncio.run(collect())
+    assert chunks[0] == ": keep-alive\n\n" and chunks[-1].startswith("event: result")

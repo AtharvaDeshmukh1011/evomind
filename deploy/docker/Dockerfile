@@ -10,6 +10,9 @@ ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     EVOMIND_PUBLIC=1 \
+    EVOMIND_PUBLIC_REVIEW=1 \
+    EVOMIND_MAX_PARALLEL=2 \
+    EVOMIND_ALLOWED_ORIGINS=https://evomindai.vercel.app \
     EVOMIND_MAX_REPO_MB=400
 
 WORKDIR /home/user/app

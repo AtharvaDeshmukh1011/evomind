@@ -81,7 +81,10 @@ DEFAULT_HORIZON_DAYS = 365
 DEFAULT_TRAIN_FRACTION = 0.65
 DEFAULT_PARAMS = (DEFAULT_HORIZON_DAYS, DEFAULT_TRAIN_FRACTION, False)
 MAX_REMEMBERED = 6
-RECENT_SECONDS = 6 * 60 * 60
+RECENT_SECONDS = 24 * 60 * 60
+MAX_PARALLEL = max(1, int(os.environ.get("EVOMIND_MAX_PARALLEL", "1")))
+HEARTBEAT_SECONDS = 15
+EXTRA_ORIGINS = [o.strip() for o in os.environ.get("EVOMIND_ALLOWED_ORIGINS", "").split(",") if o.strip()]
 PUBLIC = os.environ.get("EVOMIND_PUBLIC") == "1"
 MAX_REPO_MB = int(os.environ.get("EVOMIND_MAX_REPO_MB", "400"))
 STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
@@ -118,10 +121,10 @@ def _turn(notify=lambda message: None):
     with _queue_cond:
         _queue_line.append(token)
         shown = None
-        while _queue_line[0] is not token:
-            position = _queue_line.index(token)
+        while _queue_line.index(token) >= MAX_PARALLEL:
+            position = _queue_line.index(token) - MAX_PARALLEL + 1
             if position != shown:
-                notify(f"Another analysis is running. You're #{position} in line…")
+                notify(f"The server is busy with other scans. You're #{position} in line…")
                 shown = position
             _queue_cond.wait(timeout=5)
     try:
@@ -160,7 +163,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
+    allow_origins=["http://127.0.0.1:8000", "http://localhost:8000", *EXTRA_ORIGINS],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -413,7 +416,11 @@ def _stream_job(job: Callable[[Callable[[str, str], None]], BaseModel]) -> Strea
         threading.Thread(target=worker, daemon=True).start()
 
         while True:
-            kind, payload = events.get()
+            try:
+                kind, payload = events.get(timeout=HEARTBEAT_SECONDS)
+            except queue.Empty:
+                yield ": keep-alive\n\n"
+                continue
             yield _sse(kind, payload)
             if kind in ("result", "error"):
                 break

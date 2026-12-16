@@ -223,6 +223,8 @@ function showError(message) {
 }
 
 const STATIC = !!window.EVOMIND_STATIC;
+const API = String(window.EVOMIND_API || '').replace(/\/$/, '');
+const LIVE = !STATIC || !!API;
 const REPLAY_STEPS = [
   'Cloning repository…', 'Mining commit history…', 'Reading code at the training cutoff…',
   "Reading the repository's current state…", 'Computing code metrics and building features…',
@@ -231,6 +233,9 @@ const REPLAY_STEPS = [
   'Computing risk trends…', 'Building the dependency graph…', 'Done.',
 ];
 const LIVE_ONLY = 'the live version of EvoMind. Run it locally to use this.';
+const SERVER_DOWN = API
+  ? 'Could not reach the live EvoMind server. It sleeps when nobody has used it for a while and takes about a minute to wake up, so please try again shortly.'
+  : 'Analysis failed: the connection to the server was lost. Check that the EvoMind server is running, then try again.';
 
 function replaySaved(repo) {
   const handlers = {};
@@ -257,7 +262,10 @@ if (STATIC) {
   const docs = document.querySelector('a[href="/docs"]');
   if (docs) docs.hidden = true;
   const note = document.getElementById('staticNote');
-  if (note) note.hidden = false;
+  if (note) {
+    if (API) note.textContent = 'pick a saved repo for an instant demo, or paste any public GitHub repo to scan it live.';
+    note.hidden = false;
+  }
 }
 
 form.addEventListener('submit', (e) => {
@@ -286,7 +294,8 @@ form.addEventListener('submit', (e) => {
   resetProgress();
 
   const params = new URLSearchParams({ repo, horizon_days, train_fraction, top_n: 30, use_llm_szz });
-  const es = STATIC ? replaySaved(repo) : new EventSource(`/analyze/stream?${params.toString()}`);
+  const replay = STATIC && (!API || !!savedFile(repo));
+  const es = replay ? replaySaved(repo) : new EventSource(`${API}/analyze/stream?${params.toString()}`);
 
   es.addEventListener('progress', (ev) => {
     const message = JSON.parse(ev.data).message;
@@ -304,7 +313,7 @@ form.addEventListener('submit', (e) => {
     const data = JSON.parse(ev.data);
     finishProgress();
     currentRepo = repo;
-    savedOnly = STATIC;
+    savedOnly = replay;
     render(data);
     document.dispatchEvent(new CustomEvent('evo:result', { detail: data }));
     document.getElementById('stamp').textContent = `Analysed ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
@@ -315,7 +324,7 @@ form.addEventListener('submit', (e) => {
 
   es.addEventListener('error', (ev) => {
     finishProgress();
-    let message = 'Analysis failed: the connection to the server was lost. Check that the EvoMind server is running, then try again.';
+    let message = SERVER_DOWN;
     if (ev.data) {
       try { message = JSON.parse(ev.data).detail || message; } catch (_) {}
     }
@@ -639,10 +648,10 @@ function closeRecommendation() {
 const PRIORITY_PILL = { high: 'neg', medium: 'warn', low: '' };
 
 async function openRecommendation(filePath) {
-  if (STATIC || savedOnly) {
+  if (!LIVE || savedOnly) {
     recReturnFocus = document.activeElement;
     recFilePath.textContent = displayPath(filePath);
-    recBody.innerHTML = STATIC
+    recBody.innerHTML = !LIVE
       ? `<p class="muted">AI recommendations need ${LIVE_ONLY}</p>`
       : '<p class="muted">This is a saved analysis, so the server has no source code to show the model. Press Analyze to scan the repository again, then ask.</p>';
     recModal.hidden = false;
@@ -656,7 +665,7 @@ async function openRecommendation(filePath) {
   document.getElementById('recClose').focus();
 
   try {
-    const res = await fetch('/recommend', {
+    const res = await fetch(`${API}/recommend`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ repo: currentRepo, file_path: filePath }),
@@ -701,7 +710,7 @@ function renderPrReport(data) {
 }
 
 prBtn.addEventListener('click', async () => {
-  if (STATIC) { prStatus.hidden = false; prStatus.textContent = `The pull-request check needs ${LIVE_ONLY}`; return; }
+  if (!LIVE) { prStatus.hidden = false; prStatus.textContent = `The pull-request check needs ${LIVE_ONLY}`; return; }
   const number = parseInt(document.getElementById('prNumber').value, 10);
   prStatus.hidden = false;
   if (!currentRepo) { prStatus.textContent = 'Run an analysis first. The check reuses it.'; return; }
@@ -711,7 +720,7 @@ prBtn.addEventListener('click', async () => {
   prStatus.innerHTML = `<span class="spinner" aria-hidden="true"></span>Fetching the files changed in #${number}…`;
   prResult.innerHTML = '';
   try {
-    const res = await fetch('/pr-risk', {
+    const res = await fetch(`${API}/pr-risk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ repo: currentRepo, pr_number: number, post_comment: document.getElementById('prPost').checked }),
@@ -735,7 +744,7 @@ const roStatus = document.getElementById('rollingOriginStatus');
 const roResults = document.getElementById('rollingOriginResults');
 
 roBtn.addEventListener('click', () => {
-  if (STATIC) { roResults.innerHTML = `<p class="muted">Rolling-origin evaluation needs ${LIVE_ONLY}</p>`; return; }
+  if (!LIVE) { roResults.innerHTML = `<p class="muted">Rolling-origin evaluation needs ${LIVE_ONLY}</p>`; return; }
   if (!currentRepo) return;
   const horizon_days = parseInt(document.getElementById('horizon').value, 10);
 
@@ -747,7 +756,7 @@ roBtn.addEventListener('click', () => {
 
   const params = new URLSearchParams({ repo: currentRepo, horizon_days });
   [0.5, 0.65, 0.8].forEach(c => params.append('cutoffs', c));
-  const es = new EventSource(`/rolling-origin/stream?${params.toString()}`);
+  const es = new EventSource(`${API}/rolling-origin/stream?${params.toString()}`);
 
   es.addEventListener('progress', (ev) => {
     roStatus.textContent = JSON.parse(ev.data).message;

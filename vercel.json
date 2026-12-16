@@ -1,5 +1,5 @@
 {
-  "buildCommand": "bash deploy/vercel/build.sh site",
+  "buildCommand": "EVOMIND_API_URL=https://deshmukh09-evomind.hf.space bash deploy/vercel/build.sh site",
   "installCommand": "echo no install needed",
   "outputDirectory": "site",
   "framework": null

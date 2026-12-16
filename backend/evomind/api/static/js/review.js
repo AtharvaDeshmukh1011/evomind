@@ -23,7 +23,7 @@
     tests_unavailable: 'The repository’s tests could not run here, so the fix was not checked.',
     failed: 'Writing the fix failed.',
   };
-  let config = { enabled: !STATIC, fixes: !STATIC };
+  let config = { enabled: LIVE, fixes: !STATIC };
   let shownRepo = null;
   let findings = [];
 
@@ -39,12 +39,12 @@
   }
 
   const STATIC_NOTE = 'Live AI review runs on your own API key when you run EvoMind locally, or on every pull request through the EvoMind GitHub Action.';
-  if (STATIC) {
+  if (!LIVE) {
     form.hidden = true;
     $('prReviewSection').hidden = true;
     say(statusEl, STATIC_NOTE);
   } else {
-    fetch('/review/config').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { config = c; applyConfig(); } }).catch(() => {});
+    fetch(`${API}/review/config`).then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { config = c; applyConfig(); } }).catch(() => {});
   }
 
   function settings(extra) {
@@ -161,7 +161,7 @@
     const likely = findings.filter((f) => LIKELY.includes(f.verdict || 'confirmed'));
     const possible = findings.filter((f) => f.verdict === 'unsure');
     const dropped = findings.filter((f) => f.verdict === 'rejected');
-    const canFix = config.fixes && !STATIC && !saved;
+    const canFix = config.fixes && !saved;
     navCount.textContent = likely.length || '';
     const tokens = (data.tokens || 0) + (data.verify_tokens || 0);
     const errors = (data.errors || []).map((e) => `<li><code>${escapeHtml(displayPath(e.path))}</code> · ${escapeHtml(e.error)}</li>`).join('');
@@ -188,7 +188,8 @@
       try { const res = await fetch(reviewFile); if (res.ok) data = await res.json(); } catch (_) {}
     }
     if (data) renderReview(data, true);
-    say(statusEl, data ? `Showing a saved example review. ${STATIC_NOTE}` : STATIC_NOTE);
+    if (!LIVE) say(statusEl, data ? `Showing a saved example review. ${STATIC_NOTE}` : STATIC_NOTE);
+    else if (data) say(statusEl, 'Showing a saved example review. Paste your own API key above to run a fresh one.');
   }
 
   document.addEventListener('evo:result', () => {
@@ -198,8 +199,8 @@
     navCount.textContent = '';
     planBox.hidden = true;
     resetSteps();
-    say(statusEl, STATIC ? STATIC_NOTE : '');
-    if (STATIC) loadSaved(currentRepo);
+    say(statusEl, LIVE ? '' : STATIC_NOTE);
+    if (!LIVE || savedFile(currentRepo)) loadSaved(currentRepo);
   });
 
   form.addEventListener('submit', async (e) => {
@@ -208,7 +209,7 @@
     planBtn.disabled = true;
     say(statusEl, 'Working out which files to read…');
     try {
-      const res = await fetch('/review/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const res = await fetch(`${API}/review/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings({ fraction: parseFloat($('reviewFraction').value) })) });
       const plan = await res.json();
       if (!res.ok) throw new Error(typeof plan.detail === 'string' ? plan.detail : 'Could not plan the review.');
@@ -231,7 +232,7 @@
     resultsEl.innerHTML = '';
     say(statusEl, '');
     try {
-      const data = await streamPost('/review/stream', settings({ fraction: parseFloat($('reviewFraction').value), api_key: key }), addStep);
+      const data = await streamPost(`${API}/review/stream`, settings({ fraction: parseFloat($('reviewFraction').value), api_key: key }), addStep);
       finishSteps();
       renderReview(data, false);
       planBox.hidden = true;
@@ -257,7 +258,7 @@
     const finding = { path: f.path, line: f.line, severity: f.severity, category: f.category, title: f.title,
       explanation: f.explanation, fix_hint: f.fix_hint, trigger: f.trigger || '' };
     try {
-      const fix = await streamPost('/review/fix', settings({ api_key: key, finding }), (m) => { status.textContent = m; });
+      const fix = await streamPost(`${API}/review/fix`, settings({ api_key: key, finding }), (m) => { status.textContent = m; });
       f.fix = fix;
       area.innerHTML = fixHtml(fix);
     } catch (err) {
@@ -267,7 +268,7 @@
   });
 
   prBtn.addEventListener('click', async () => {
-    if (STATIC) { say(prStatus, `Reviewing a pull request needs ${LIVE_ONLY}`); return; }
+    if (!LIVE) { say(prStatus, `Reviewing a pull request needs ${LIVE_ONLY}`); return; }
     const number = parseInt($('prReviewNumber').value, 10);
     if (!currentRepo) { say(prStatus, 'Analyze a repository first.'); return; }
     if (!number || number < 1) { say(prStatus, 'Enter a pull request number.'); return; }
@@ -276,7 +277,7 @@
     prBtn.disabled = true;
     prResult.innerHTML = '';
     try {
-      const data = await streamPost('/pr-review/stream',
+      const data = await streamPost(`${API}/pr-review/stream`,
         settings({ pr_number: number, api_key: key, post_comment: $('prReviewPost').checked }), (m) => say(prStatus, m));
       const onChanges = data.findings.filter((f) => f.in_changes && LIKELY.includes(f.verdict || 'confirmed'));
       say(prStatus, `#${number} at ${data.head_sha.slice(0, 7)}: ${plural(data.files_reviewed, 'changed file')} reviewed, ${plural(onChanges.length, 'likely bug')} on the changed lines.`);

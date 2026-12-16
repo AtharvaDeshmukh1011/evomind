@@ -20,7 +20,9 @@ jobs:
             echo "HF_TOKEN secret or HF_SPACE variable is not set; skipping deploy."
             exit 0
           fi
-          bash deploy/vercel/build.sh space
+          mkdir -p space/backend
+          cp deploy/docker/Dockerfile space/Dockerfile
+          cp -r backend/evomind backend/requirements.txt space/backend/
           cp deploy/huggingface/README.md space/
           cd space
           git init -q -b main

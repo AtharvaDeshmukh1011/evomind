@@ -3,8 +3,7 @@ title: EvoMind
 emoji: 🦎
 colorFrom: indigo
 colorTo: gray
-sdk: docker
-app_port: 7860
+sdk: static
 pinned: false
 short_description: Predicts which files will need a bug fix next
 tags:
@@ -25,9 +24,7 @@ EvoMind reads a Git repository's commit history, learns which files went on to n
 
 ## This Space
 
-This Space runs the live EvoMind server. Paste any public GitHub repository (up to 400 MB) and watch it being analysed. Two scans run at a time; others wait in a short queue, and a repository scanned in the last 24 hours opens instantly. The main site, [evomindai.vercel.app](https://evomindai.vercel.app), sends its live scans here.
-
-The AI review runs on your own OpenAI, Anthropic, Groq or Gemini key, used for that run only and never stored. Writing and testing fixes runs a repository's code, so it is off here; use it locally or through the EvoMind GitHub Action.
+This is the online showcase. It replays saved analyses of **pallets/click**, **pallets/flask**, **psf/requests** and **django/django** in the full dashboard: pick one on the front page and explore the results. To scan any repository of your own, run EvoMind locally (see below).
 
 ## What you can explore
 
@@ -36,7 +33,6 @@ The AI review runs on your own OpenAI, Anthropic, Groq or Gemini key, used for t
 - **Risk trend:** how each file's risk changed across six points in history
 - **Architecture:** coupling and circular-import groups (Tarjan's algorithm)
 - **Model evaluation:** Random Forest vs. Logistic Regression, selected by ROC-AUC on held-out files
-- **AI review:** an LLM reads the riskiest files for bugs, and a stronger model double-checks each finding against the rest of the code
 
 ## How it works
 
@@ -57,7 +53,7 @@ The AI review runs on your own OpenAI, Anthropic, Groq or Gemini key, used for t
 
 On a time-based (rolling-origin) evaluation, where the model is tested on a later period it never saw, ROC-AUC stays at 0.668 ± 0.006 on Flask and 0.795–0.882 on Click.
 
-## Run it on your own machine
+## Run it on any repository
 
 ```bash
 git clone https://github.com/AtharvaDeshmukh1011/evomind.git
@@ -67,7 +63,7 @@ python -m venv .venv
 .venv/Scripts/python.exe -m uvicorn evomind.api.main:app
 ```
 
-Then open http://127.0.0.1:8000 and paste a public repository URL. Running locally also allows private repositories, local folders and tested AI fixes.
+Then open http://127.0.0.1:8000 and paste a public repository URL.
 
 ## Links
 

@@ -10,9 +10,9 @@ https://github.com/user-attachments/assets/cd87e0ca-d93b-4c7e-a738-8857d207b30d
 
 
 
-**Live demo:** [evomindai.vercel.app](https://evomindai.vercel.app) · server on [Hugging Face](https://huggingface.co/spaces/Deshmukh09/evomind) · [launch video](brag-output/brag.mp4)
+**Live demo:** [evomindai.vercel.app](https://evomindai.vercel.app) · mirror on [Hugging Face](https://huggingface.co/spaces/Deshmukh09/evomind) · [launch video](brag-output/brag.mp4)
 
-> Paste any public GitHub repository (up to 400 MB) on the live demo to scan it. `pallets/click`, `pallets/flask`, `psf/requests` and `django/django` open instantly from saved analyses, and `pallets/click` includes a saved AI review with a tested fix. The free server runs two scans at a time, reuses scans from the last 24 hours, and takes about a minute to wake up after a quiet spell. Private repositories, local folders and tested AI fixes need EvoMind running locally (below). To see the AI review on a real pull request, open [evomind-action-demo#1](https://github.com/AtharvaDeshmukh1011/evomind-action-demo/pull/1).
+> The online demo replays saved analyses of `pallets/click`, `pallets/flask`, `psf/requests` and `django/django` with the full dashboard, plus a saved AI review of `pallets/click` with a tested fix. To scan any repository, run EvoMind locally (below). To see the AI review on a real pull request, open [evomind-action-demo#1](https://github.com/AtharvaDeshmukh1011/evomind-action-demo/pull/1).
 
 ---
 
@@ -175,7 +175,7 @@ Pull requests from forks get no secrets, so they are skipped. Fixes are only sug
 | API | FastAPI, Server-Sent Events for live progress |
 | LLM (opt-in) | LangGraph and LangChain; OpenAI, Anthropic, Groq or Gemini with your own key |
 | Frontend | Plain HTML/CSS/JS, three.js "ink city" scene, no build step |
-| Hosting | Vercel (site and saved demos), Hugging Face Docker Space (live scanning server) |
+| Hosting | Vercel and Hugging Face (static demo), Docker image for the full app |
 
 ## Project structure
 
@@ -208,7 +208,7 @@ docs/               project explainer
 - `--fix` and the dashboard's "Write a fix" run the repository's tests and AI-written tests on your machine. They are switched off on the public server; use them only on code you trust.
 - EvoMind scores **files, not people**. Author counts are used as a feature, but no developer is ranked.
 - Git is always called with argument lists, never a shell string. Local folder paths are refused unless `EVOMIND_ALLOWED_LOCAL_REPO_ROOT` allows them, CORS is limited to localhost, and webhooks are verified with HMAC-SHA256.
-- There is no authentication. Expose it publicly only in public mode (`EVOMIND_PUBLIC=1`, as the Docker image does): public GitHub repositories only, a size cap, two scans at a time, and no code execution (see [Security considerations](backend/README.md#security-considerations)).
+- It is built for single-user local use. There is no authentication, so don't expose it publicly as-is (see [Security considerations](backend/README.md#security-considerations)).
 
 ## Limitations
 

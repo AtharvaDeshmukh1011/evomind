@@ -55,7 +55,7 @@ flowchart LR
 2. **Split in time.** A cutoff date is chosen partway through history. Features only see commits at or before it; labels only look after it, so the model can never peek at the fix it is meant to predict.
 3. **Measure.** For each file: process metrics (churn, commit and author counts, prior bug fixes, age, recency) and static metrics (lines of code, cyclomatic complexity, function count; maintainability and Halstead metrics for Python). Static metrics cover every language [lizard](https://github.com/terryyin/lizard) supports.
 4. **Label.** A file is bug-prone if a bug-fixing commit touches it within the horizon. **SZZ** then traces each fix back with `git blame` and keeps the label only if the defect was introduced before the cutoff. An optional LLM check (following [LLM4SZZ](https://arxiv.org/abs/2504.01404)) filters out blame false positives such as formatting passes.
-5. **Train and select.** A Random Forest and a Logistic Regression baseline are trained on the same 70% of files and scored on the same held-out 30%. The one with the higher ROC-AUC scores the files, because the product is a ranking.
+5. **Train and select.** A Random Forest and a Logistic Regression baseline are trained on the same 70% of files and scored on the same held-out 30%. Before training, each model's settings are tuned by 5-fold cross-validation on the training files only (regularization strength for Logistic Regression, tree depth and leaf size for the Random Forest), so the held-out files stay unseen. The model with the higher ROC-AUC scores the files, because the product is a ranking.
 6. **Explain.** Each feature is reset to the repository median and the drop in risk is measured, giving reasons that are exactly what the model does.
 
 The full method, design decisions and their reasoning are in **[backend/README.md](backend/README.md)**.
@@ -81,6 +81,17 @@ The full method, design decisions and their reasoning are in **[backend/README.m
 | Likely bugs that were real, by hand-checking 19 of them | 5 (26%); 8 (42%) counting unclear cases |
 
 The review finds real bugs, including two in Click that are still unfixed today, but it misses most of the bugs that maintainers later fix. Treat its findings as leads for a reviewer, not as a test suite. The hand-checked labels were made by an AI assistant, not a human expert.
+
+**Hyperparameter tuning.** Held-out ROC-AUC of the selected model, mean ± standard deviation over 10 random 70/30 splits, with fixed settings and with tuned settings (`scripts/tuning_report.py`):
+
+| Repository | Files | Fixed settings | Tuned settings |
+|---|---:|---:|---:|
+| pallets/click | 63 | 0.802 ± 0.115 | 0.863 ± 0.094 |
+| pallets/flask | 74 | 0.808 ± 0.141 | 0.800 ± 0.168 |
+| psf/requests | 35 | 0.838 ± 0.158 | 0.838 ± 0.142 |
+| django/django | 2,736 | 0.918 ± 0.012 | 0.922 ± 0.011 |
+
+Tuning helps a little. On the small repositories the spread between splits is larger than the change, so most of the difference is noise; on Django the gain is small but steady. Logistic Regression gains the most on its own, from choosing its regularization strength (Click 0.685 → 0.835, Requests 0.737 → 0.833). Tuning adds about 10 to 20 seconds to an analysis.
 
 **Over time (rolling-origin):** training on one period and testing on the next, unseen one, ROC-AUC stays at 0.668 ± 0.006 on Flask and 0.795–0.882 on Click. The ranking holds up across time better than any single split can show, and better than the 0.5 threshold metrics (F1 swings far more), which is why EvoMind selects on ROC-AUC.
 
@@ -133,7 +144,7 @@ GITHUB_WEBHOOK_SECRET=...   # enables POST /webhook/github
 .venv/Scripts/python.exe -m pytest tests/
 ```
 
-324 tests, including regression tests for label leakage, model selection and non-linear Git history. `requirements.txt` alone is enough to run the app; `requirements-dev.txt` adds the test tools.
+329 tests, including regression tests for label leakage, model selection and non-linear Git history. `requirements.txt` alone is enough to run the app; `requirements-dev.txt` adds the test tools.
 
 ## AI review on your pull requests
 

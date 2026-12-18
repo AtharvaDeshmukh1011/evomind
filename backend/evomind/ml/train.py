@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 
 import joblib
+from joblib import parallel_backend
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
@@ -14,7 +15,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -39,6 +40,13 @@ FEATURE_COLUMNS = [
 
 LABEL_COLUMN = "is_bug_prone"
 
+MAX_FOLDS = 5
+MIN_FOLDS = 3
+LOGISTIC_GRID = {"clf__C": [0.01, 0.1, 1.0, 10.0]}
+FOREST_GRID = {"max_depth": [4, 8, None], "min_samples_leaf": [1, 3, 8]}
+SEARCH_TREES = 50
+FOREST_TREES = 300
+
 
 @dataclass
 class EvalResult:
@@ -58,6 +66,7 @@ class TrainingReport:
     best_model_name: str = ""
     feature_importances: dict[str, float] = field(default_factory=dict)
     feature_importance_kind: str = ""
+    tuning: dict[str, dict] = field(default_factory=dict)
     model: object = None
 
     def to_dict(self) -> dict:
@@ -66,6 +75,7 @@ class TrainingReport:
             "best_model_name": self.best_model_name,
             "feature_importances": self.feature_importances,
             "feature_importance_kind": self.feature_importance_kind,
+            "tuning": self.tuning,
         }
 
 
@@ -87,7 +97,30 @@ def _evaluate(name: str, model, X_test, y_test) -> EvalResult:
     )
 
 
-def _fit_models(X_train: pd.DataFrame, y_train: pd.Series, random_state: int):
+def _tune(model, grid: dict, X_train: pd.DataFrame, y_train: pd.Series, random_state: int):
+    folds = min(MAX_FOLDS, int(y_train.value_counts().min())) if y_train.nunique() > 1 else 0
+    if folds < MIN_FOLDS:
+        model.fit(X_train, y_train)
+        return model, {"tuned": False, "folds": folds}
+    search = GridSearchCV(
+        model,
+        grid,
+        scoring="roc_auc",
+        cv=StratifiedKFold(n_splits=folds, shuffle=True, random_state=random_state),
+        n_jobs=-1,
+    )
+    with parallel_backend("threading"):
+        search.fit(X_train, y_train)
+    params = {k.removeprefix("clf__"): v for k, v in search.best_params_.items()}
+    best = model.set_params(**search.best_params_)
+    if isinstance(best, RandomForestClassifier):
+        best.set_params(n_estimators=FOREST_TREES, n_jobs=-1)
+    best.fit(X_train, y_train)
+    return best, {"tuned": True, "folds": folds, "params": params,
+                                    "cv_roc_auc": round(float(search.best_score_), 4)}
+
+
+def _fit_models(X_train: pd.DataFrame, y_train: pd.Series, random_state: int, tune: bool = True):
     baseline = Pipeline(
         [
             ("scale", StandardScaler()),
@@ -97,18 +130,21 @@ def _fit_models(X_train: pd.DataFrame, y_train: pd.Series, random_state: int):
             ),
         ]
     )
-    baseline.fit(X_train, y_train)
-
     forest = RandomForestClassifier(
-        n_estimators=300,
+        n_estimators=SEARCH_TREES if tune else FOREST_TREES,
         max_depth=None,
         min_samples_leaf=2,
         class_weight="balanced_subsample",
         random_state=random_state,
-        n_jobs=-1,
+        n_jobs=1 if tune else -1,
     )
-    forest.fit(X_train, y_train)
-    return baseline, forest
+    if not tune:
+        baseline.fit(X_train, y_train)
+        forest.fit(X_train, y_train)
+        return baseline, forest, {}
+    baseline, baseline_tuning = _tune(baseline, LOGISTIC_GRID, X_train, y_train, random_state)
+    forest, forest_tuning = _tune(forest, FOREST_GRID, X_train, y_train, random_state)
+    return baseline, forest, {"logistic_regression_baseline": baseline_tuning, "random_forest": forest_tuning}
 
 
 def _selection_key(result: EvalResult) -> tuple[float, float]:
@@ -152,6 +188,7 @@ def train_and_evaluate(
     test_size: float = 0.3,
     random_state: int = 42,
     model_out_path: str | None = None,
+    tune: bool = True,
 ) -> TrainingReport:
     X = df[FEATURE_COLUMNS]
     y = df[LABEL_COLUMN]
@@ -161,8 +198,9 @@ def train_and_evaluate(
         X, y, test_size=test_size, random_state=random_state, stratify=stratify
     )
 
-    baseline, forest = _fit_models(X_train, y_train, random_state)
+    baseline, forest, tuning = _fit_models(X_train, y_train, random_state, tune)
     report = _build_report(baseline, forest, X_test, y_test)
+    report.tuning = tuning
 
     if model_out_path:
         joblib.dump(
@@ -177,9 +215,12 @@ def train_on_evaluate_on(
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
     random_state: int = 42,
+    tune: bool = True,
 ) -> TrainingReport:
     X_train, y_train = train_df[FEATURE_COLUMNS], train_df[LABEL_COLUMN]
     X_test, y_test = test_df[FEATURE_COLUMNS], test_df[LABEL_COLUMN]
 
-    baseline, forest = _fit_models(X_train, y_train, random_state)
-    return _build_report(baseline, forest, X_test, y_test)
+    baseline, forest, tuning = _fit_models(X_train, y_train, random_state, tune)
+    report = _build_report(baseline, forest, X_test, y_test)
+    report.tuning = tuning
+    return report

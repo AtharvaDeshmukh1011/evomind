@@ -136,3 +136,32 @@ def test_report_to_dict_carries_the_importance_kind():
 
     assert payload["best_model_name"] == report.best_model_name
     assert payload["feature_importance_kind"] == report.feature_importance_kind
+
+
+def test_tuning_picks_settings_by_cross_validation_on_training_files_only():
+    df = _interaction_table(n=200, seed=5)
+    report = train_and_evaluate(df)
+
+    forest = report.tuning["random_forest"]
+    assert forest["tuned"] and forest["folds"] == 5
+    assert set(forest["params"]) == {"max_depth", "min_samples_leaf"}
+    assert report.model.n_estimators == 300 or report.best_model_name != "random_forest"
+    assert 0.5 < forest["cv_roc_auc"] <= 1.0
+    assert set(report.tuning["logistic_regression_baseline"]["params"]) == {"C"}
+    assert "tuning" in report.to_dict()
+
+
+def test_tuning_is_skipped_when_too_few_bug_prone_files_to_split():
+    df = _linear_table(n=40, noise=0.5, seed=3)
+    df[LABEL_COLUMN] = 0
+    df.loc[df.index[:3], LABEL_COLUMN] = 1
+    report = train_and_evaluate(df)
+
+    assert report.tuning["random_forest"] == {"tuned": False, "folds": 2}
+    assert _resolve(report.model) == report.best_model_name
+
+
+def test_untuned_training_keeps_the_fixed_settings():
+    report = train_and_evaluate(_linear_table(n=70, noise=0.5, seed=3), tune=False)
+
+    assert report.tuning == {}

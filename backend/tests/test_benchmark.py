@@ -133,6 +133,8 @@ def test_random_baseline_picks_as_many_files_as_the_riskiest_set():
 def test_same_bug_recall_needs_a_matching_judgement():
     data = _data([_finding(line=11), _finding("src/util.py", 40)])
     assert not score(data)["same_bug_checked"]
+    data["hit_checks"] = [{"path": "src/app.py", "line": 11, "title": "t", "commit": "c1", "same_bug": None}]
+    assert not score(data)["same_bug_checked"]
     data["hit_checks"] = [{"path": "src/app.py", "line": 11, "title": "t", "commit": "c1", "same_bug": True},
                           {"path": "src/util.py", "line": 40, "title": "t", "commit": "c2", "same_bug": False}]
     report = score(data)

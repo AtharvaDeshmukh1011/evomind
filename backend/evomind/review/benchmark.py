@@ -80,7 +80,7 @@ def vote(runs: list[list[dict]], min_votes: int = MIN_VOTES, window: int = HIT_W
 
 def same_bug_keys(data: dict) -> set[tuple] | None:
     checks = data.get("hit_checks")
-    if checks is None:
+    if checks is None or any(c.get("same_bug") is None for c in checks):
         return None
     return {(c["path"], c["line"], c["title"], c["commit"]) for c in checks if c.get("same_bug")}
 

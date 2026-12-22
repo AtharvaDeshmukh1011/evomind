@@ -9,6 +9,7 @@ DEFAULT_MODELS = {
     "gemini": "gemini-2.5-flash",
 }
 CHECK_MODELS = {"openai": "gpt-5.5"}
+STRONG_MODELS = {"openai": "gpt-5.5", "anthropic": "claude-opus-5-6", "gemini": "gemini-4-carbon"}
 PROVIDERS = tuple(DEFAULT_MODELS)
 PROVIDER_NAMES = {"openai": "OpenAI", "anthropic": "Anthropic", "groq": "Groq", "gemini": "Google Gemini"}
 REQUEST_TIMEOUT_SECONDS = 120
@@ -31,6 +32,10 @@ def normalise_provider(provider: str | None) -> str:
 def check_model(provider: str, review_model: str | None = None) -> str:
     name = normalise_provider(provider)
     return CHECK_MODELS.get(name) or review_model or DEFAULT_MODELS[name]
+
+
+def strong_model(provider: str) -> str | None:
+    return STRONG_MODELS.get(normalise_provider(provider))
 
 
 def make_chat_model(provider: str, api_key: str, model: str | None = None) -> BaseChatModel:

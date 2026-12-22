@@ -4,6 +4,7 @@ import argparse
 import getpass
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from datetime import timedelta
@@ -16,6 +17,7 @@ from evomind.pipeline import run_pipeline
 from evomind.review.benchmark import combine, label_sample, score
 from evomind.review.fixer import prepare
 from evomind.review.hitcheck import check_hits, make_judge, snapshot_sources
+from evomind.review.learning import make_examples
 from evomind.review.patcher import make_fixer
 from evomind.review.graph import build_targets, estimate_tokens, run_review
 from evomind.review.history import collect_fixes, posix, snapshot_point, worktree_at
@@ -29,7 +31,9 @@ from evomind.review.providers import (
     structured_output_method,
 )
 from evomind.review.reviewer import ReviewError, make_reviewer
+from evomind.review.routing import ROUTINGS, make_routed_reviewer, plan_routes
 from evomind.review.select import eligible_files
+from evomind.review.store import Store
 from evomind.review.verifier import RepoIndex, make_verifier
 from scripts.run_pipeline import DATA_DIR, default_out_name
 
@@ -39,6 +43,15 @@ CONFIRM_ABOVE_TOKENS = 300_000
 
 def _pct(value: float) -> str:
     return f"{value * 100:.0f}%"
+
+
+def origin_of(path: str, fallback: str) -> str:
+    done = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], capture_output=True, text=True)
+    return done.stdout.strip() or fallback
+
+
+def output_suffix(routing: str, learn: bool) -> str:
+    return ("_auto" if routing == "auto" else "") + ("_learned" if learn else "")
 
 
 def print_score(report: dict) -> None:
@@ -110,6 +123,10 @@ def main() -> None:
     parser.add_argument("--model", default=None)
     parser.add_argument("--check-model", default=None)
     parser.add_argument("--no-verify", action="store_true")
+    parser.add_argument("--routing", default="fixed", choices=ROUTINGS,
+                        help="auto sends the riskiest files to the provider's strong model")
+    parser.add_argument("--learn", action="store_true",
+                        help="Show the checker your saved real/false answers from other repositories")
     parser.add_argument("--runs", type=int, default=3, help="Repeat the review to average out run-to-run changes")
     parser.add_argument("--horizon", type=int, default=365, help="Days of later bug fixes to test against")
     parser.add_argument("--fraction", type=float, default=0.10, help="Setup B reviews this share of files")
@@ -144,7 +161,10 @@ def main() -> None:
         return
 
     verify = not args.no_verify
+    if args.learn and not verify:
+        sys.exit("--learn needs the checker, so it cannot be used with --no-verify.")
     with local_repo_path(args.repo) as path, tempfile.TemporaryDirectory() as scratch:
+        origin = origin_of(path, args.repo)
         snapshot, when = snapshot_point(path, args.horizon)
         print(f"Snapshot {snapshot[:10]} ({when.date()}); later fixes up to {(when + timedelta(days=args.horizon)).date()}.")
         with worktree_at(path, snapshot, Path(scratch) / "snapshot") as frozen:
@@ -155,10 +175,20 @@ def main() -> None:
         bugs = collect_fixes(path, snapshot, when, when + timedelta(days=args.horizon), eligible)
 
     targets = build_targets(scores, sources, 1.0, limit=None)
+    routes = plan_routes(targets, provider, args.model, args.routing)
+    if args.routing != routes.routing:
+        sys.exit("Auto routing is not available for this provider and model choice.")
+    past = Store().labelled() if args.learn else []
+    examples = make_examples(past, exclude_repo=origin)
     estimate = estimate_tokens(targets, verify) * args.runs
     print(f"\n{len(eligible)} files, {len(top)} in the riskiest {args.fraction:.0%}; "
           f"{len(bugs)} later bug fixes usable as answers.")
     print(f"Plan: {args.runs} run(s) over all files, about {estimate:,} tokens.")
+    if routes.routing == "auto":
+        print(f"Routing: {routes.strong_model} reads the riskiest {len(routes.strong_paths)} files, "
+              f"{routes.cheap_model} reads the rest.")
+    if args.learn:
+        print(f"Learning: {len(past)} saved answers, not counting any from this repository.")
     if not bugs:
         sys.exit("No usable bug fixes after the snapshot; try a longer --horizon or another repository.")
     if args.dry_run:
@@ -170,18 +200,19 @@ def main() -> None:
             sys.exit("Cancelled.")
 
     key = os.environ.get(KEY_ENV) or getpass.getpass(f"{provider} API key (input hidden): ")
-    chat_model = make_chat_model(provider, key, args.model)
     method = structured_output_method(provider)
+    reviewer = make_routed_reviewer(routes, lambda model: make_reviewer(make_chat_model(provider, key, model), method))
     checker_name = args.check_model or check_model(provider, args.model)
     checker = make_chat_model(provider, key, checker_name) if verify else None
     runs = []
     for number in range(1, args.runs + 1):
         print(f"\nRun {number} of {args.runs} ...")
         try:
-            report = run_review(scores, sources, make_reviewer(chat_model, method),
+            report = run_review(scores, sources, reviewer,
                                 describe=lambda exc: describe_error(provider, exc), fraction=1.0, limit=None,
                                 max_concurrency=max(1, args.concurrency or default_concurrency(provider)),
-                                make_verifier=(lambda index: make_verifier(checker, index, method)) if verify else None)
+                                make_verifier=(lambda index: make_verifier(checker, index, method, examples)) if verify
+                                else None)
         except ReviewError as exc:
             sys.exit(f"Benchmark failed: {exc}")
         print(f"  {len(report.findings)} findings, {report.tokens + report.verify_tokens:,} tokens, "
@@ -191,10 +222,11 @@ def main() -> None:
                      "findings": report.findings, "errors": report.errors,
                      "tokens": report.tokens, "verify_tokens": report.verify_tokens})
 
-    name = default_out_name(args.repo)
+    name = default_out_name(args.repo) + output_suffix(args.routing, args.learn)
     DATA_DIR.mkdir(exist_ok=True)
     data = {"repo": args.repo, "snapshot": snapshot, "snapshot_date": when.isoformat(), "horizon_days": args.horizon,
             "fraction": args.fraction, "provider": provider, "model": args.model,
+            "routes": routes.to_dict(), "learned_from": len(past),
             "check_model": checker_name if verify else None, "eligible_files": sorted(eligible), "top_files": top,
             "bugs": [b.to_dict() for b in bugs], "runs": runs}
     sample_path = DATA_DIR / f"{name}_label_sample.csv"

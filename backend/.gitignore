@@ -3,5 +3,6 @@ __pycache__/
 *.pyc
 data/*.csv
 data/*.joblib
+data/evomind.db*
 .pytest_cache/
 .env

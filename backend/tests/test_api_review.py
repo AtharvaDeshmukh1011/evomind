@@ -1,4 +1,5 @@
 import json
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -6,6 +7,7 @@ from fastapi.testclient import TestClient
 from evomind.api import main
 from evomind.integrations.github import ChangedFile
 from evomind.review.reviewer import FileReview, Finding, ReviewOutcome
+from evomind.review.store import Store
 from evomind.review.verifier import VerifyOutcome
 from tests.test_api_stream import _fake_pipeline_result, _parse_sse
 
@@ -15,12 +17,13 @@ KEY = "sk-test-secret-123"
 
 
 @pytest.fixture(autouse=True)
-def analysed(monkeypatch):
+def analysed(monkeypatch, tmp_path):
     result = _fake_pipeline_result()
     result.latest_snapshots = {"app.py": "def f(items):\n    return items[0]\n"}
     monkeypatch.setitem(main._last_result, REPO, result)
     monkeypatch.setattr(main, "make_chat_model", lambda provider, key, model: object())
-    monkeypatch.setattr(main, "make_verifier", lambda model, index, method=None: lambda finding: VerifyOutcome(
+    monkeypatch.setattr(main, "_store", Store(tmp_path / "quality.db"))
+    monkeypatch.setattr(main, "make_verifier", lambda model, index, method=None, examples=None: lambda finding: VerifyOutcome(
         verdict="confirmed", reason="r", evidence="", tokens=7, trigger="f([])"))
     return result
 
@@ -169,3 +172,93 @@ def test_a_plain_text_post_from_another_site_is_not_accepted():
     response = client.post("/review/stream", content=json.dumps({"repo": REPO, "api_key": KEY}),
                            headers={"Content-Type": "text/plain"})
     assert response.status_code == 422
+
+
+def _review(monkeypatch, repo=REPO, **extra):
+    monkeypatch.setattr(main, "make_reviewer", lambda model, method=None: _reviewer())
+    return _events(client.post("/review/stream", json={"repo": repo, "api_key": KEY, **extra}))[-1][1]
+
+
+def test_a_review_is_saved_and_can_be_labelled(monkeypatch):
+    result = _review(monkeypatch)
+    assert result["run_id"] and result["metrics"]["findings"] == 1 and result["learned_examples"] == 0
+    finding_id = result["findings"][0]["id"]
+    answer = client.post("/quality/feedback", json={"finding_id": finding_id, "label": "real"}).json()
+    assert answer["ok"] and answer["feedback"]["real"] == 1
+    body = client.get("/quality").json()
+    assert body["enabled"] and body["runs"][0]["repo"] == REPO and body["runs"][0]["labelled_real"] == 1
+    assert _review(monkeypatch)["learned_examples"] == 1
+    client.post("/quality/feedback", json={"finding_id": finding_id, "label": None})
+    assert client.get("/quality").json()["feedback"]["real"] == 0
+
+
+def test_past_answers_reach_the_checker(monkeypatch):
+    seen = []
+
+    def checker(model, index, method=None, examples=None):
+        def verify(finding):
+            seen.append(examples(finding))
+            return VerifyOutcome(verdict="confirmed", reason="r", evidence="", tokens=7, trigger="f([])")
+        return verify
+    monkeypatch.setattr(main, "make_verifier", checker)
+    first = _review(monkeypatch)
+    client.post("/quality/feedback", json={"finding_id": first["findings"][0]["id"], "label": "false"})
+    _review(monkeypatch)
+    assert seen[0] == "" and "Crash on empty list" in seen[1]
+
+
+def test_feedback_refuses_unknown_findings_and_labels():
+    assert client.post("/quality/feedback", json={"finding_id": 999, "label": "real"}).status_code == 404
+    assert client.post("/quality/feedback", json={"finding_id": 1, "label": "maybe"}).status_code == 422
+
+
+def test_a_public_server_saves_nothing(monkeypatch):
+    monkeypatch.setattr(main, "TRACKING", False)
+    result = _review(monkeypatch)
+    assert result["run_id"] is None and result["findings"][0]["id"] is None and result["metrics"]["findings"] == 1
+    assert client.get("/quality").json()["enabled"] is False
+    assert client.post("/quality/feedback", json={"finding_id": 1, "label": "real"}).status_code == 403
+    assert not main._store.path.exists()
+
+
+def test_a_broken_history_never_loses_the_review(monkeypatch):
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("disk full")
+    monkeypatch.setattr(main._store, "save_run", broken)
+    result = _review(monkeypatch)
+    assert result["run_id"] is None and len(result["findings"]) == 1
+
+
+def test_no_key_or_repo_login_is_written_to_the_history(monkeypatch, analysed):
+    repo = "https://user:ghp_token@github.com/o/r"
+    monkeypatch.setitem(main._last_result, repo, analysed)
+    finding = Finding(line=2, quote=KEY, severity="high", category="logic", title=f"uses {KEY}", explanation="e",
+                      fix_hint="h")
+    monkeypatch.setattr(main, "make_reviewer", lambda model, method=None: lambda target, chunk: ReviewOutcome(
+        review=FileReview(summary="s", findings=[finding]), tokens=1, chars_read=1))
+    client.post("/review/stream", json={"repo": repo, "api_key": KEY})
+    saved = main._store.path.read_bytes()
+    assert KEY.encode() not in saved and b"ghp_token" not in saved and b"github.com/o/r" in saved
+
+
+def test_auto_routing_sends_the_riskiest_file_to_the_strong_model(monkeypatch, analysed):
+    import pandas as pd
+    analysed.latest_snapshots = {f"f{i}.py": "def f(items):\n    return items[0]\n" for i in range(4)}
+    analysed.file_risk_scores = pd.DataFrame({"file_path": [f"f{i}.py" for i in range(4)],
+                                              "risk_score": [0.2, 0.9, 0.3, 0.4]})
+    used = []
+    monkeypatch.setattr(main, "make_chat_model", lambda provider, key, model: model)
+
+    def reviewer(model, method=None):
+        def review(target, chunk):
+            used.append((target.path, model))
+            return _reviewer()(target, chunk)
+        return review
+    monkeypatch.setattr(main, "make_reviewer", reviewer)
+    body = {"repo": REPO, "api_key": KEY, "fraction": 1.0, "routing": "auto"}
+    routes = client.post("/review/plan", json=body).json()["routes"]
+    result = _events(client.post("/review/stream", json=body))[-1][1]
+    assert routes == result["routes"] and routes["routing"] == "auto"
+    strong = {path for path, model in used if model == "gpt-5.5"}
+    assert strong == set(routes["strong_paths"]) and "f1.py" in strong and "f0.py" not in strong
+    assert main._store.runs()[0]["routing"] == "auto"

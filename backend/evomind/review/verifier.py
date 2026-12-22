@@ -253,7 +253,8 @@ def add_usage(first: dict, second: dict) -> dict:
     return {k: first.get(k, 0) + second.get(k, 0) for k in USAGE_PARTS}
 
 
-def make_verifier(chat_model: BaseChatModel, index: RepoIndex, method: str | None = None) -> Verifier:
+def make_verifier(chat_model: BaseChatModel, index: RepoIndex, method: str | None = None,
+                  examples: Callable[[dict], str] | None = None) -> Verifier:
     options = {"method": method} if method else {}
     structured = chat_model.with_structured_output(Verdict, include_raw=True, **options)
 
@@ -266,8 +267,10 @@ def make_verifier(chat_model: BaseChatModel, index: RepoIndex, method: str | Non
         return parsed, int(usage.get("total_tokens", 0)), split_usage(usage)
 
     def verify(finding: dict) -> VerifyOutcome:
+        past = examples(finding) if examples else ""
+        hints = f"\n\n{past}" if past else ""
         messages = [("system", CHECKER_PROMPT),
-                    ("human", f"{_finding_text(finding)}\n\nCode:\n\n{gather_context(finding, index)}")]
+                    ("human", f"{_finding_text(finding)}{hints}\n\nCode:\n\n{gather_context(finding, index)}")]
         verdict, tokens, usage = ask(messages)
         rounds = 1
         if verdict.verdict == "need_more" and verdict.lookups:

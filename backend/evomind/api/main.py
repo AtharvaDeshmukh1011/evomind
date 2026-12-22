@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -12,7 +13,7 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Literal
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
@@ -30,6 +31,7 @@ from evomind.pipeline import PipelineResult, run_pipeline
 from evomind.pr_risk import build_pr_report, render_comment, report_to_dict
 from evomind.review.fixer import prepare, run_fixes
 from evomind.review.graph import build_targets, estimate_tokens, run_review
+from evomind.review.learning import make_examples
 from evomind.review.patcher import make_fixer
 from evomind.review.pr_review import (
     MAX_PR_FILES,
@@ -49,10 +51,14 @@ from evomind.review.providers import (
     describe_error,
     make_chat_model,
     normalise_provider,
+    strong_model,
     structured_output_method,
 )
 from evomind.review.reviewer import ReviewError, make_reviewer
+from evomind.review.routing import RoutePlan, make_routed_reviewer, plan_routes
 from evomind.review.select import DEFAULT_LIMIT, eligible_files
+from evomind.review.store import Store
+from evomind.review.tracking import feedback_summary, mark_invented, review_metrics
 from evomind.review.verifier import RepoIndex, make_verifier
 
 load_dotenv()
@@ -648,8 +654,12 @@ def github_webhook_recent() -> list:
 
 REVIEW_ENABLED = not PUBLIC or os.environ.get("EVOMIND_PUBLIC_REVIEW") == "1"
 FIX_ENABLED = not PUBLIC
+TRACKING = not PUBLIC
 SNIPPET_RADIUS = 3
 MAX_KEY_CHARS = 400
+MAX_FINDING_ID = 2**63 - 1
+
+_store = Store()
 
 
 class ReviewPlanRequest(BaseModel):
@@ -657,6 +667,7 @@ class ReviewPlanRequest(BaseModel):
     provider: str = "openai"
     model: str | None = Field(None, max_length=100)
     fraction: float = Field(0.10, gt=0, le=1)
+    routing: Literal["fixed", "auto"] = "fixed"
 
 
 class ReviewRequest(ReviewPlanRequest):
@@ -689,6 +700,11 @@ class PRReviewRequest(BaseModel):
     model: str | None = Field(None, max_length=100)
     api_key: str = ""
     post_comment: bool = False
+
+
+class FeedbackRequest(BaseModel):
+    finding_id: int = Field(..., ge=1, le=MAX_FINDING_ID)
+    label: Literal["real", "false"] | None
 
 
 def _require_review() -> None:
@@ -742,9 +758,64 @@ def _context(sources: dict[str, str], finding: dict) -> dict:
     return {"start": start, "lines": lines[start - 1:finding["line"] + SNIPPET_RADIUS]}
 
 
+def _public_repo_name(repo: str) -> str:
+    if "://" not in repo:
+        return repo
+    scheme, rest = repo.split("://", 1)
+    host, slash, path = rest.partition("/")
+    return f"{scheme}://{host.rpartition('@')[2]}{slash}{path}"
+
+
+def _past_answers() -> list[dict]:
+    if not TRACKING:
+        return []
+    try:
+        return _store.labelled()
+    except (sqlite3.Error, OSError):
+        return []
+
+
+def _examples_for(repo: str, past: list[dict]) -> Callable[[dict], str]:
+    examples = make_examples(past)
+    return lambda finding: examples({**finding, "repo": _public_repo_name(repo)})
+
+
+def _track(repo: str, kind: str, provider: str, review_model: str, checker: str, routes: RoutePlan, report,
+           sources: dict[str, str], key: str, emit: Callable[[str, str], None]) -> dict:
+    report.findings = mark_invented(report.findings, sources)
+    metrics = review_metrics(report.findings, report.tokens + report.verify_tokens)
+    run_id, ids = None, [None] * len(report.findings)
+    if TRACKING:
+        try:
+            run_id, ids = _store.save_run(_public_repo_name(repo), kind, provider, review_model, checker,
+                                          routes.routing, metrics,
+                                          json.loads(_scrub(json.dumps(report.findings), key)))
+        except (sqlite3.Error, OSError):
+            emit("progress", "Could not save this review to the quality history.")
+    report.findings = [{**f, "id": i} for f, i in zip(report.findings, ids)]
+    return {"run_id": run_id, "metrics": metrics, "routes": routes.to_dict()}
+
+
+@app.get("/quality")
+def quality() -> dict:
+    if not TRACKING:
+        return {"enabled": False, "runs": [], "feedback": feedback_summary([])}
+    return {"enabled": True, "runs": _store.runs(), "feedback": feedback_summary(_store.labelled())}
+
+
+@app.post("/quality/feedback")
+def quality_feedback(req: FeedbackRequest) -> dict:
+    if not TRACKING:
+        raise HTTPException(status_code=403, detail="Feedback is switched off on this public server.")
+    if not _store.set_label(req.finding_id, req.label):
+        raise HTTPException(status_code=404, detail="That finding is not in the saved history.")
+    return {"ok": True, "feedback": feedback_summary(_store.labelled())}
+
+
 @app.get("/review/config")
 def review_config() -> dict:
     return {"enabled": REVIEW_ENABLED, "fixes": FIX_ENABLED, "providers": list(DEFAULT_MODELS),
+            "tracking": TRACKING, "routing": {p: m for p in DEFAULT_MODELS if (m := strong_model(p))},
             "models": {p: {"review": m, "check": check_model(p)} for p, m in DEFAULT_MODELS.items()}}
 
 
@@ -761,7 +832,8 @@ def review_plan(req: ReviewPlanRequest) -> dict:
     targets = build_targets(scores, sources, req.fraction, DEFAULT_LIMIT)
     return {"files": [{"path": posix(t.path), "risk": t.risk} for t in targets],
             "files_total": len(eligible_files(scores, sources)), "estimate_tokens": estimate_tokens(targets, True),
-            "provider": provider, "review_model": review_model, "check_model": checker, "limit": DEFAULT_LIMIT}
+            "provider": provider, "review_model": review_model, "check_model": checker, "limit": DEFAULT_LIMIT,
+            "routes": plan_routes(targets, provider, req.model, req.routing).to_dict()}
 
 
 @app.post("/review/stream")
@@ -774,16 +846,28 @@ def review_stream(req: ReviewRequest) -> StreamingResponse:
         result = _review_result(req.repo, emit)
         scores, sources = result.file_risk_scores, result.latest_snapshots
         method = structured_output_method(provider)
-        reviewer = make_reviewer(make_chat_model(provider, key, review_model), method)
+        routes = plan_routes(build_targets(scores, sources, req.fraction, DEFAULT_LIMIT), provider, req.model,
+                             req.routing)
+        used = [routes]
+
+        def fall_back() -> None:
+            used[0] = plan_routes([], provider, req.model)
+            emit("progress", f"Your key cannot use {routes.strong_model}, so {routes.cheap_model} reads every file.")
+
+        reviewer = make_routed_reviewer(routes, lambda model: make_reviewer(make_chat_model(provider, key, model),
+                                                                           method), fall_back)
         checker_model = make_chat_model(provider, key, checker)
+        past = _past_answers()
+        examples = _examples_for(req.repo, past)
         emit("progress", "Reading the riskiest files…")
         report = run_review(scores, sources, reviewer, describe=lambda exc: describe_error(provider, exc),
                             fraction=req.fraction, limit=DEFAULT_LIMIT,
                             max_concurrency=default_concurrency(provider),
-                            make_verifier=lambda index: make_verifier(checker_model, index, method),
+                            make_verifier=lambda index: make_verifier(checker_model, index, method, examples),
                             progress=lambda message: emit("progress", message))
+        tracked = _track(req.repo, "review", provider, review_model, checker, used[0], report, sources, key, emit)
         findings = [{**f, "path": posix(f["path"]), "context": _context(sources, f)} for f in report.findings]
-        return {**report.to_dict(), "findings": findings, "provider": provider, "review_model": review_model,
+        return {**report.to_dict(), **tracked, "learned_examples": len(past), "findings": findings, "provider": provider, "review_model": review_model,
                 "check_model": checker, "fixes_enabled": FIX_ENABLED,
                 "errors": [{**e, "path": posix(e["path"])} for e in report.errors]}
 
@@ -851,11 +935,16 @@ def pr_review_stream(req: PRReviewRequest) -> StreamingResponse:
         method = structured_output_method(provider)
         reviewer = make_reviewer(make_chat_model(provider, key, review_model), method)
         checker_model = make_chat_model(provider, key, checker)
+        past = _past_answers()
+        examples = _examples_for(req.repo, past)
         report = review_pull_request(targets, result.latest_snapshots, head_sources, reviewer,
                                      describe=lambda exc: describe_error(provider, exc),
-                                     make_verifier=lambda index: make_verifier(checker_model, index, method),
+                                     make_verifier=lambda index: make_verifier(checker_model, index, method,
+                                                                               examples),
                                      max_concurrency=default_concurrency(provider),
                                      progress=lambda message: emit("progress", message))
+        tracked = _track(req.repo, "pr", provider, review_model, checker,
+                         plan_routes(targets, provider, req.model), report, head_sources, key, emit)
         review = PRReview(repo=f"{owner}/{name}", number=req.pr_number, head_sha=head_sha, report=report,
                           changed={posix(c.path): changed_lines(c.patch) for c in changed}, skipped=skipped,
                           review_model=review_model, check_model=checker)
@@ -866,6 +955,6 @@ def pr_review_stream(req: PRReviewRequest) -> StreamingResponse:
         data = review_to_dict(review)
         data["findings"] = [{**f, "path": posix(f["path"]), "context": _context(head_sources, {**f, "path": posix(f["path"])})}
                             for f in data["findings"]]
-        return {**data, "comment_markdown": body, "comment_url": url}
+        return {**data, **tracked, "learned_examples": len(past), "comment_markdown": body, "comment_url": url}
 
     return _keyed_stream(req.api_key, job)

@@ -16,7 +16,7 @@ let savedOnly = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const arrived = new Set();
 
-const VIEWS = ['risk', 'architecture', 'model', 'pull-requests', 'review'];
+const VIEWS = ['risk', 'architecture', 'model', 'pull-requests', 'review', 'quality'];
 function currentView() {
   const v = location.hash.slice(1);
   return VIEWS.includes(v) ? v : 'risk';
@@ -24,6 +24,7 @@ function currentView() {
 function showView() {
   const view = currentView();
   document.querySelectorAll('[data-view-panel]').forEach(el => { el.hidden = el.dataset.viewPanel !== view; });
+  document.getElementById('history').hidden = view === 'quality';
   document.querySelectorAll('.nav-item[data-view]').forEach(a => {
     if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });

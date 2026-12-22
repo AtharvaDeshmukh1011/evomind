@@ -13,6 +13,8 @@
   const prBtn = $('prReviewBtn');
   const prStatus = $('prReviewStatus');
   const prResult = $('prReviewResult');
+  const routingSelect = $('reviewRouting');
+  const routingNote = $('reviewRoutingNote');
   const SEVERITY_PILL = { high: 'neg', medium: 'warn', low: 'pos' };
   const LIKELY = ['confirmed', 'unverified'];
   const FIX_TEXT = {
@@ -32,7 +34,21 @@
     el.textContent = text || '';
   }
 
+  function syncRouting() {
+    const routing = config.routing || {};
+    const providers = [...$('reviewProvider').options];
+    const strong = routing[$('reviewProvider').value];
+    const supported = providers.filter((o) => routing[o.value]).map((o) => o.textContent);
+    if (!strong) routingSelect.value = 'fixed';
+    routingSelect.disabled = !strong || !config.enabled;
+    let text = '';
+    if (!strong) text = supported.length ? `Auto model choice works with ${supported.join(' and ')} only.` : 'Auto model choice is not available on this server.';
+    else if (routingSelect.value === 'auto') text = `${strong} reads the riskiest files and the usual model reads the rest. This costs more.`;
+    say(routingNote, text);
+  }
+
   function applyConfig() {
+    syncRouting();
     if (config.enabled) return;
     [planBtn, startBtn, prBtn].forEach((b) => { b.disabled = true; });
     say(statusEl, 'AI review is switched off on this public server. Run EvoMind locally to review with your own API key.');
@@ -49,6 +65,10 @@
 
   function settings(extra) {
     return { repo: currentRepo, provider: $('reviewProvider').value, ...extra };
+  }
+
+  function reviewSettings(extra) {
+    return settings({ fraction: parseFloat($('reviewFraction').value), routing: routingSelect.value, ...extra });
   }
 
   function apiKey() {
@@ -132,24 +152,35 @@
     return `<p class="${fix.status === 'fixed' ? '' : 'muted'}">${escapeHtml(text)}${fix.summary ? ` ${escapeHtml(fix.summary)}` : ''}</p>${showDiff ? diffBlock(fix.diff) : ''}`;
   }
 
+  function labelButtons(f) {
+    if (f.id === null || f.id === undefined) return '';
+    const button = (label, text) => `<button class="btn small" type="button" data-label="${label}" aria-pressed="${f.label === label}">${text}</button>`;
+    return `<div class="label-row" role="group" aria-label="Your answer for this finding" data-finding-id="${escapeHtml(f.id)}">${button('real', 'Real bug')}${button('false', 'False alarm')}<span class="error-text" role="status"></span></div>`;
+  }
+
+  function inventedPill(f) {
+    return f.invented ? '<span class="pill warn">quotes code that is not in the file</span>' : '';
+  }
+
   function card(f, index, canFix) {
     const sev = escapeHtml(f.severity);
     const tag = f.in_changes ? '<span class="pill">changed in this PR</span>' : '';
     const fix = f.fix ? fixHtml(f.fix)
       : canFix ? `<div class="fix-row"><button class="btn small" type="button" data-fix="${index}">Write a fix</button><span class="muted fix-status"></span></div>` : '';
     return `<article class="finding" data-index="${index}">
-      <header><span class="pill ${SEVERITY_PILL[f.severity] || ''}">${sev}</span><h3>${escapeHtml(f.title)}</h3>${tag}
+      <header><span class="pill ${SEVERITY_PILL[f.severity] || ''}">${sev}</span><h3>${escapeHtml(f.title)}</h3>${tag}${inventedPill(f)}
       <span class="loc mono">${escapeHtml(displayPath(f.path))}:${f.line}</span></header>
       <p>${escapeHtml(f.explanation)}</p>
       ${codeBlock(f.context, f.line)}
       <dl>${f.trigger ? `<dt>When it happens</dt><dd>${escapeHtml(f.trigger)}</dd>` : ''}<dt>Suggested fix</dt><dd>${escapeHtml(f.fix_hint)}</dd></dl>
       <div class="fix-area">${fix}</div>
+      ${labelButtons(f)}
     </article>`;
   }
 
   function listItems(items) {
-    return items.map((f) => `<li><span class="mono">${escapeHtml(displayPath(f.path))}:${f.line}</span><b>${escapeHtml(f.title)}</b>
-      <span class="muted">${escapeHtml(f.verdict_reason || f.explanation)}</span></li>`).join('');
+    return items.map((f) => `<li><span class="mono">${escapeHtml(displayPath(f.path))}:${f.line}</span><b>${escapeHtml(f.title)} ${inventedPill(f)}</b>
+      <span class="muted">${escapeHtml(f.verdict_reason || f.explanation)}</span>${labelButtons(f)}</li>`).join('');
   }
 
   function kpi(label, value, small = '') {
@@ -172,7 +203,7 @@
       </div></section>
       <section class="section">
         <div class="section-head"><div><h2>Likely bugs to check</h2>
-          <p class="meta">The checker (${escapeHtml(data.check_model || 'a stronger model')}) found a realistic way to trigger each one. Treat them as leads, not verdicts: in a small test on one project, about 1 in 4 turned out to be real. This review used ${tokens.toLocaleString()} tokens.${saved ? ` This is a saved example review${data.commit ? ` of commit <code>${escapeHtml(data.commit.slice(0, 7))}</code>` : ''}${data.with_fixes ? ', with fixes checked against the repository’s tests' : ''}.` : ''}</p></div></div>
+          <p class="meta">The checker (${escapeHtml(data.check_model || 'a stronger model')}) found a realistic way to trigger each one. Treat them as leads, not verdicts: in a small test on one project, about 1 in 4 turned out to be real. This review used ${tokens.toLocaleString()} tokens.${saved ? ` This is a saved example review${data.commit ? ` of commit <code>${escapeHtml(data.commit.slice(0, 7))}</code>` : ''}${data.with_fixes ? ', with fixes checked against the repository’s tests' : ''}.` : ''}</p>${data.learned_examples > 0 ? `<p class="meta" id="reviewLearned">The checker had ${plural(data.learned_examples, 'past answer')} of yours to learn from.</p>` : ''}</div></div>
         <div class="findings">${likely.map((f) => card(f, findings.indexOf(f), canFix)).join('') || '<p class="muted">No likely bugs in the files reviewed.</p>'}</div>
         ${possible.length ? `<details class="more"><summary>Possible issues (${possible.length})</summary><ul>${listItems(possible)}</ul></details>` : ''}
         ${dropped.length ? `<details class="more"><summary>Dropped as false alarms (${dropped.length})</summary><ul>${listItems(dropped)}</ul></details>` : ''}
@@ -203,6 +234,20 @@
     if (!LIVE || savedFile(currentRepo)) loadSaved(currentRepo);
   });
 
+  function planModels(plan) {
+    const routes = plan.routes;
+    const strong = routes && routes.routing === 'auto' ? (routes.strong_paths || []).length : 0;
+    if (!strong) return escapeHtml(plan.review_model);
+    const rest = plan.files.length - strong;
+    const first = `<b>${escapeHtml(routes.strong_model)} for the ${strong === 1 ? 'riskiest file' : `${strong} riskiest`}</b>`;
+    return rest > 0 ? `${first} and ${escapeHtml(routes.cheap_model)} for the other ${rest}` : first;
+  }
+
+  [routingSelect, $('reviewProvider')].forEach((el) => el.addEventListener('change', () => {
+    syncRouting();
+    planBox.hidden = true;
+  }));
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!currentRepo) { say(statusEl, 'Analyze a repository first. The review starts from its risk ranking.'); return; }
@@ -210,10 +255,10 @@
     say(statusEl, 'Working out which files to read…');
     try {
       const res = await fetch(`${API}/review/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings({ fraction: parseFloat($('reviewFraction').value) })) });
+        body: JSON.stringify(reviewSettings()) });
       const plan = await res.json();
       if (!res.ok) throw new Error(typeof plan.detail === 'string' ? plan.detail : 'Could not plan the review.');
-      planText.innerHTML = `Review <b>${plan.files.length} of ${plan.files_total} files</b> with ${escapeHtml(plan.review_model)}, double-check findings with ${escapeHtml(plan.check_model)}: about <b>${plan.estimate_tokens.toLocaleString()} tokens</b> on your key.`;
+      planText.innerHTML = `Review <b>${plan.files.length} of ${plan.files_total} files</b> with ${planModels(plan)}, double-check findings with ${escapeHtml(plan.check_model)}: about <b>${plan.estimate_tokens.toLocaleString()} tokens</b> on your key.`;
       planBox.hidden = false;
       say(statusEl, '');
     } catch (err) {
@@ -232,7 +277,7 @@
     resultsEl.innerHTML = '';
     say(statusEl, '');
     try {
-      const data = await streamPost(`${API}/review/stream`, settings({ fraction: parseFloat($('reviewFraction').value), api_key: key }), addStep);
+      const data = await streamPost(`${API}/review/stream`, reviewSettings({ api_key: key }), addStep);
       finishSteps();
       renderReview(data, false);
       planBox.hidden = true;
@@ -264,6 +309,31 @@
     } catch (err) {
       status.textContent = err.message;
       button.disabled = false;
+    }
+  });
+
+  document.querySelector('[data-view-panel="review"]').addEventListener('click', async (e) => {
+    const button = e.target.closest('[data-label]');
+    if (!button) return;
+    const row = button.closest('[data-finding-id]');
+    const buttons = [...row.querySelectorAll('[data-label]')];
+    const error = row.querySelector('.error-text');
+    const label = button.getAttribute('aria-pressed') === 'true' ? null : button.dataset.label;
+    buttons.forEach((b) => { b.disabled = true; });
+    error.textContent = '';
+    try {
+      const res = await fetch(`${API}/quality/feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ finding_id: Number(row.dataset.findingId), label }) });
+      if (!res.ok) {
+        const { detail } = await res.json().catch(() => ({}));
+        throw new Error(typeof detail === 'string' ? detail : 'Your answer was not saved.');
+      }
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.label === label)));
+    } catch (err) {
+      error.textContent = err instanceof TypeError ? 'Your answer was not saved. Check that EvoMind is running.' : err.message;
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+      button.focus();
     }
   });
 

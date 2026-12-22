@@ -577,3 +577,39 @@ tbody tr { --row-hover: color-mix(in srgb, var(--raised) 85%, transparent); }
   .more li .muted { grid-column: 1; }
   .finding .loc { margin-left: 0; width: 100%; }
 }
+.review-setup .input { width: 150px; }
+.review-setup #reviewRouting { width: 300px; }
+#reviewResults + .section { margin-top: 48px; }
+.review-routing-note { margin: 10px 0 16px; }
+.label-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.label-row .error-text { font-size: var(--fs-small); }
+.label-row .btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
+.finding .label-row { padding-top: 12px; border-top: 1px solid var(--rule); }
+.more li .label-row { grid-column: 2; margin-top: 6px; }
+.more li .label-row .btn { height: 24px; padding: 0 8px; }
+.quality-bars { max-width: 760px; }
+.quality-bars .bar-row { grid-template-columns: 216px minmax(0, 1fr) 40px; }
+.quality-bars .bar-row .track i { background: var(--accent); }
+.quality-bars .bar-row .track i.soft { background: var(--faint); }
+#qualityHeadline { max-width: 80ch; margin-bottom: 8px; }
+.quality-gap { max-width: 88ch; margin: 0 0 20px; }
+.quality-bars + .quality-gap { margin-top: 16px; }
+#qualityPastTable td { white-space: nowrap; }
+#qualityRuns td:nth-child(2) { min-width: 130px; }
+#qualityRuns td:nth-child(3), #qualityRuns td:nth-child(4) { white-space: nowrap; }
+#qualityPastTable b { font-weight: 600; }
+#qualityReviews .meta b { color: var(--text); font-weight: 500; }
+#qualityReviewsBody .kpis { margin: 16px 0 24px; }
+#qualityRuns .hint { display: block; }
+#qualityRuns .when { white-space: nowrap; }
+.quality-trend { min-height: 24px; color: var(--muted); }
+.quality-empty { display: grid; gap: 16px; justify-items: start; padding: 20px 24px; border: 1px dashed var(--control); border-radius: var(--radius-card); }
+.quality-empty p { max-width: 72ch; }
+@media (max-width: 760px) {
+  .review-setup .input, .review-setup #reviewRouting { width: 100%; }
+  .more li .label-row { grid-column: 1; }
+  .label-row .btn, .more li .label-row .btn { height: 36px; padding: 0 12px; }
+  .quality-bars .bar-row { grid-template-columns: minmax(0, 1fr) 40px; gap: 4px 12px; padding: 6px 0; }
+  .quality-bars .bar-row .track { grid-row: 2; grid-column: 1; }
+  .quality-bars .bar-row .num { grid-row: 2; grid-column: 2; }
+}

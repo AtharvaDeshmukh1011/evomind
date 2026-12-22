@@ -18,7 +18,7 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Permanent+Marker&display=block" />
-<link rel="stylesheet" href="/static/css/app.css?v=18" />
+<link rel="stylesheet" href="/static/css/app.css?v=19" />
 </head>
 <body class="locked">
 <a class="skip-link" href="#sheet">Skip to content</a>
@@ -128,6 +128,10 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
       <a class="nav-item" href="#review" data-view="review">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.5l2 2 3.5-4"/></svg>
         AI review<span class="count" id="navReviewCount"></span>
+      </a>
+      <a class="nav-item" href="#quality" data-view="quality">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-5M4 20h16"/></svg>
+        Quality
       </a>
     </nav>
     <div class="bottom">
@@ -402,8 +406,16 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
                   <option value="0.25">Riskiest 25%</option>
                 </select>
               </div>
+              <div class="field">
+                <label for="reviewRouting">Models</label>
+                <select class="input" id="reviewRouting" aria-describedby="reviewRoutingNote" disabled>
+                  <option value="fixed">One model for every file</option>
+                  <option value="auto">Auto: strong model for the riskiest files</option>
+                </select>
+              </div>
               <button class="btn" type="submit" id="reviewPlanBtn">Estimate cost</button>
             </form>
+            <p class="hint review-routing-note" id="reviewRoutingNote" hidden></p>
             <div class="review-plan" id="reviewPlan" hidden>
               <span id="reviewPlanText"></span>
               <button class="btn primary" type="button" id="reviewStart">Start review</button>
@@ -431,6 +443,28 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
             <div id="prReviewResult"></div>
           </section>
         </div>
+
+        <div data-view-panel="quality" hidden>
+          <section class="section" id="qualityPastSection">
+            <div class="section-head">
+              <div>
+                <h2>How well EvoMind does on real past bugs</h2>
+                <p class="meta">EvoMind ranked and reviewed each project as it stood at an older commit. The bugs fixed in the following year show how good its picks were.</p>
+              </div>
+            </div>
+            <div id="qualityPast"></div>
+          </section>
+          <section class="section" id="qualityReviews">
+            <div class="section-head">
+              <div>
+                <h2>Your reviews</h2>
+                <p class="meta"><b>Invented code:</b> the AI quoted a line that is not in the file. <b>False alarms:</b> the checker read the code and disproved the finding.</p>
+              </div>
+            </div>
+            <div id="qualityReviewsBody"></div>
+          </section>
+          <p class="foot" id="qualityNote" hidden></p>
+        </div>
       </div>
     </main>
   </div>
@@ -452,8 +486,9 @@ if (location.search.indexOf("sample") < 0 && !matchMedia("(prefers-reduced-motio
 </div>
 
 <script src="/static/js/helpers.js?v=1"></script>
-<script src="/static/js/dashboard.js?v=15"></script>
-<script src="/static/js/review.js?v=3"></script>
+<script src="/static/js/dashboard.js?v=16"></script>
+<script src="/static/js/review.js?v=4"></script>
+<script src="/static/js/quality.js?v=1"></script>
 <script type="module" src="/static/js/scene.js?v=18"></script>
 </body>
 </html>

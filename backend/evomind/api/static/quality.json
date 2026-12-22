@@ -1,0 +1,79 @@
+{
+  "repos": [
+    {
+      "repo": "pallets/click",
+      "files": 18,
+      "bugs": 11,
+      "files_top": 2,
+      "bugs_top": 2,
+      "bugs_random": 1.2,
+      "found": 1,
+      "same_bug": 0,
+      "findings": 59,
+      "likely": 22,
+      "rejected": 11,
+      "invented": null,
+      "tokens": 459540
+    },
+    {
+      "repo": "pallets/jinja",
+      "files": 27,
+      "bugs": 4,
+      "files_top": 3,
+      "bugs_top": 1,
+      "bugs_random": 0.5,
+      "found": 0,
+      "same_bug": 0,
+      "findings": 69,
+      "likely": 19,
+      "rejected": 22,
+      "invented": 0,
+      "tokens": 539972
+    },
+    {
+      "repo": "pypa/packaging",
+      "files": 23,
+      "bugs": 58,
+      "files_top": 3,
+      "bugs_top": 18,
+      "bugs_random": 7.7,
+      "found": 7,
+      "same_bug": 3,
+      "findings": 43,
+      "likely": 13,
+      "rejected": 11,
+      "invented": 0,
+      "tokens": 324037
+    },
+    {
+      "repo": "agronholm/anyio",
+      "files": 40,
+      "bugs": 57,
+      "files_top": 4,
+      "bugs_top": 34,
+      "bugs_random": 5.6,
+      "found": 12,
+      "same_bug": 4,
+      "findings": 78,
+      "likely": 20,
+      "rejected": 16,
+      "invented": 0,
+      "tokens": 581822
+    }
+  ],
+  "total": {
+    "files": 108,
+    "bugs": 130,
+    "files_top": 12,
+    "bugs_top": 55,
+    "bugs_random": 14.8,
+    "found": 20,
+    "same_bug": 7,
+    "findings": 249,
+    "likely": 74,
+    "rejected": 60,
+    "invented": 0,
+    "tokens": 1905371
+  },
+  "snapshot_note": "Each repository was reviewed as it stood at an older commit, then compared with the bug fixes that came later. Invented quotes were not measured for pallets/click, whose review did not record quotes."
+}

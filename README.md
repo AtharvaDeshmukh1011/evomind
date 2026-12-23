@@ -81,19 +81,17 @@ The full method, design decisions and their reasoning are in **[backend/README.m
 | pallets/click | 11 | 2 | 1.2 | 1 | 0 |
 | pallets/jinja | 4 | 1 | 0.5 | 0 | 0 |
 | pypa/packaging | 58 | 18 | 7.7 | 7 | 3 |
-| agronholm/anyio | 57 | 34 | 5.6 | 12 | 4\* |
-| **Total** | **130** | **55 (42%)** | **14.8 (11%)** | **20 (15%)** | **7 (5%)**\* |
+| agronholm/anyio | 57 | 34 | 5.6 | 12 | 6 |
+| **Total** | **130** | **55 (42%)** | **14.8 (11%)** | **20 (15%)** | **9 (7%)** |
 
 The ranking puts the riskiest 12 of 108 files in front of a reviewer, and those files held 55 of the 130 bugs fixed the next year. Most of that gain comes from anyio and packaging. The two AI review columns are for reviewing every file with one model.
-
-\* At least. Four of the 15 anyio findings that landed on a later fix were never judged, because the API key stopped working during that check. If all four counted, anyio would be 8 and the total 11 (8%).
 
 **Auto routing**, the same test with the strong model (`gpt-5.5`) on the riskiest 30% of files and `gpt-5.4-mini` on the rest, one run each:
 
 | Repository | Flagged the lines | Described the bug | Tokens |
 |---|---:|---:|---:|
 | pypa/packaging | 7 → 12 of 58 | 3 → 8 of 58 | 324,037 → 339,560 |
-| agronholm/anyio | 12 → 15 of 57 | 4 to 8\* → 10 of 57 | 581,822 → 619,114 |
+| agronholm/anyio | 12 → 15 of 57 | 6 → 10 of 57 | 581,822 → 619,114 |
 
 More of the tokens go to a model with a higher price, so the cost rises by more than the token count. On anyio, the share of likely findings that landed on a later fix fell from 40% to 29%, partly because the API credit ran out and 9 findings were never double-checked. These fixes are public, so the models may have seen some of them in training. Auto routing described more of the bugs on both projects, so it is the default with OpenAI, the only provider it was measured on. These are still two single runs, so the size of the gain is uncertain. Whether learning from answers helps has not been measured yet.
 

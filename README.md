@@ -161,7 +161,7 @@ GITHUB_WEBHOOK_SECRET=...   # enables POST /webhook/github
 .venv/Scripts/python.exe -m pytest tests/
 ```
 
-426 tests, including regression tests for label leakage, model selection and non-linear Git history. `requirements.txt` alone is enough to run the app; `requirements-dev.txt` adds the test tools.
+428 tests, including regression tests for label leakage, model selection and non-linear Git history. `requirements.txt` alone is enough to run the app; `requirements-dev.txt` adds the test tools.
 
 ## AI review on your pull requests
 

@@ -68,3 +68,41 @@ def test_check_hits_judges_fixes_and_tests_against_the_real_fix(history):
     assert tokens == 30 and len(checks) == 1
     assert checks[0]["same_bug"] is True and checks[0]["fix_status"] == "fixed"
     assert checks[0]["agreement"] == "agrees"
+
+
+def test_a_second_check_only_redoes_what_failed(history):
+    repo, _, _, finding, data = history
+    data["runs"] = [{"findings": [finding, {**finding, "line": 3, "title": "Second"}]}]
+    asked, saved = [], []
+
+    def judge(finding, bug, diff):
+        asked.append(finding["title"])
+        if len(saved) == 1:
+            raise ValueError("no credit")
+        return SameBug(same_bug=True, reason="same"), 10
+
+    def check():
+        return check_hits(data, repo, judge, None, "no tests", sys.executable, describe=str,
+                          on_checked=lambda checks, tokens: saved.append([dict(c) for c in checks]))
+    checks, tokens = check()
+    assert [c["same_bug"] for c in checks] == [True, None] and tokens == 10
+    assert saved[0][1]["same_bug"] is None and saved[0][1]["fix_status"] == "pending"
+    data["hit_checks"] = checks
+    asked.clear()
+    checks, tokens = check()
+    assert set(asked) == {"Second"} and tokens == 10
+    assert [c["same_bug"] for c in checks] == [True, True]
+
+
+def test_a_failed_fix_is_retried_without_asking_the_judge_again(history):
+    repo, snapshot, bug, finding, data = history
+    data["hit_checks"] = [{"path": bug.path, "line": 2, "title": finding["title"], "commit": bug.commit,
+                           "message": bug.message, "same_bug": True, "reason": "same", "fix_status": "failed"}]
+
+    def judge(*_):
+        raise AssertionError("already judged")
+    edit = Edit(path=bug.path, old="    return items[0]", new="    return items[0] if items else None")
+    fixer = lambda *_: (Fix(summary="s", edits=[edit], test_path="tests/test_fix.py", test_code=REPRO_TEST), 20)
+    checks, tokens = check_hits(data, repo, judge, fixer, prepare(repo, snapshot, sys.executable), sys.executable,
+                                describe=str)
+    assert checks[0]["same_bug"] is True and checks[0]["agreement"] == "agrees" and tokens == 20

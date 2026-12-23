@@ -97,7 +97,18 @@ def print_checks(checks: list[dict]) -> None:
               f"    AI fix: {c['fix_status']}; AI test on the maintainers' fix: {test}")
 
 
-def run_checks(data: dict, provider: str, key: str, model_name: str, python: str) -> int:
+def save_benchmark(out: Path, data: dict) -> None:
+    fresh = out.with_name(out.name + ".tmp")
+    fresh.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(fresh, out)
+
+
+def run_checks(data: dict, provider: str, key: str, model_name: str, python: str, out: Path) -> int:
+    spent = data.get("hit_check_tokens", 0)
+
+    def save(checks: list[dict], tokens: int) -> None:
+        save_benchmark(out, {**data, "hit_checks": checks, "hit_check_tokens": spent + tokens})
+
     chat_model = make_chat_model(provider, key, model_name)
     method = structured_output_method(provider)
     with local_repo_path(data["repo"]) as path:
@@ -109,10 +120,14 @@ def run_checks(data: dict, provider: str, key: str, model_name: str, python: str
         fixer = make_fixer(chat_model, RepoIndex.build(sources), method)
         checks, tokens = check_hits(data, path, make_judge(chat_model, method), fixer, space, python,
                                     describe=lambda exc: describe_error(provider, exc),
-                                    on_progress=lambda m: print(f"  {m}"))
+                                    on_progress=lambda m: print(f"  {m}"), on_checked=save)
     data["hit_checks"] = checks
-    data["hit_check_tokens"] = tokens
+    data["hit_check_tokens"] = spent + tokens
     print_checks(checks)
+    waiting = sum(c["same_bug"] is None or c["fix_status"] in ("failed", "pending") for c in checks)
+    if waiting:
+        print(f"\n{waiting} of {len(checks)} hits are not finished. Run --check-hits on the saved file to continue; "
+              "finished hits are kept.")
     return tokens
 
 
@@ -154,8 +169,9 @@ def main() -> None:
         out = Path(args.check_hits)
         data = json.loads(out.read_text(encoding="utf-8"))
         key = os.environ.get(KEY_ENV) or getpass.getpass(f"{provider} API key (input hidden): ")
-        tokens = run_checks(data, provider, key, args.check_model or check_model(provider, args.model), args.python)
-        out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tokens = run_checks(data, provider, key, args.check_model or check_model(provider, args.model), args.python,
+                            out)
+        save_benchmark(out, data)
         print_score(score(data))
         print(f"\nChecks used {tokens:,} tokens. Saved {out}")
         return
@@ -232,9 +248,9 @@ def main() -> None:
     sample_path = DATA_DIR / f"{name}_label_sample.csv"
     data["label_key"] = label_sample(runs[0]["findings"], sample_path)
     out = DATA_DIR / f"{name}_benchmark.json"
-    out.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    run_checks(data, provider, key, checker_name, args.python)
-    out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    save_benchmark(out, data)
+    run_checks(data, provider, key, checker_name, args.python, out)
+    save_benchmark(out, data)
     print_score(score(data))
     print(f"\nSaved {out}\nLabel sheet for precision: {sample_path} (mark each row real or false in 'label').")
 

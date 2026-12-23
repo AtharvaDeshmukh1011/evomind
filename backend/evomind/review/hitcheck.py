@@ -17,6 +17,7 @@ from evomind.review.testrun import FILE_TIMEOUT, PatchError, find_test_dir, run_
 
 MAX_DIFF_CHARS = 6000
 CHECK_TEST_NAME = "test_evomind_hit_check.py"
+FINAL_FIXES = ("fixed", "no_regression", "breaks_tests", "not_applied")
 
 JUDGE_PROMPT = (
     "A code reviewer reported a possible bug in an old version of a file. Later, the project's maintainers "
@@ -102,30 +103,50 @@ def snapshot_sources(repo: str, snapshot: str, paths: list[str]) -> dict[str, st
     return {posix(p): _git(repo, "show", f"{snapshot}:{posix(p)}").stdout for p in paths}
 
 
+def _judged(check: dict) -> bool:
+    return check.get("same_bug") is not None
+
+
+def _fix_tested(check: dict, space: Workspace | str) -> bool:
+    status = check.get("fix_status")
+    return status in FINAL_FIXES or (status == "tests_unavailable" and isinstance(space, str))
+
+
 def check_hits(data: dict, repo: str, judge: Judge, fixer: Fixer | None, space: Workspace | str,
                python: str, describe: Callable[[BaseException], str],
-               on_progress: Callable[[str], None] = lambda _: None) -> tuple[list[dict], int]:
+               on_progress: Callable[[str], None] = lambda _: None,
+               on_checked: Callable[[list[dict], int], None] = lambda checks, tokens: None) -> tuple[list[dict], int]:
     pairs = location_hits(data)
+    previous = {(c["path"], c["line"], c["title"], c["commit"]): c for c in data.get("hit_checks") or []}
     checks, total = [], 0
-    for n, (finding, bug) in enumerate(pairs, start=1):
-        on_progress(f"Checking hit {n} of {len(pairs)}: {posix(finding['path'])}:{finding['line']}")
+    for finding, bug in pairs:
         path, line, title, commit = hit_key(finding, bug)
-        entry = {"path": path, "line": line, "title": title, "commit": commit, "message": bug.message}
-        answer, error = _with_retries(lambda: judge(finding, bug, fix_diff(repo, bug)), describe, time.sleep)
-        if answer is None:
-            entry.update(same_bug=None, reason=error)
-        else:
-            verdict, tokens = answer
-            total += tokens
-            entry.update(same_bug=verdict.same_bug, reason=verdict.reason)
+        checks.append(dict(previous.get((path, line, title, commit)) or {
+            "path": path, "line": line, "title": title, "commit": commit, "message": bug.message,
+            "same_bug": None, "reason": "Not checked yet.", "fix_status": "pending"}))
+    for n, ((finding, bug), entry) in enumerate(zip(pairs, checks), start=1):
+        place = f"hit {n} of {len(pairs)}: {entry['path']}:{entry['line']}"
+        if _judged(entry) and _fix_tested(entry, space):
+            on_progress(f"Keeping {place}")
+            continue
+        on_progress(f"Checking {place}")
+        if not _judged(entry):
+            answer, error = _with_retries(lambda: judge(finding, bug, fix_diff(repo, bug)), describe, time.sleep)
+            if answer is None:
+                entry["reason"] = error
+            else:
+                verdict, tokens = answer
+                total += tokens
+                entry.update(same_bug=verdict.same_bug, reason=verdict.reason)
         if fixer is None or isinstance(space, str):
-            entry["fix_status"] = "tests_unavailable"
-        else:
+            if entry["fix_status"] not in FINAL_FIXES:
+                entry["fix_status"] = "tests_unavailable"
+        elif not _fix_tested(entry, space):
             results, tokens = run_fixes([finding], space, fixer, describe)
             total += tokens
-            entry["fix_status"] = results[0]["status"]
-            entry["fix_diff"] = results[0].get("diff", "")
+            tested = {"fix_status": results[0]["status"], "fix_diff": results[0].get("diff", "")}
             if results[0]["status"] == "fixed":
-                entry.update(run_on_real_fix(repo, bug, results[0]["test_code"], python))
-        checks.append(entry)
+                tested.update(run_on_real_fix(repo, bug, results[0]["test_code"], python))
+            entry.update(tested)
+        on_checked(checks, total)
     return checks, total

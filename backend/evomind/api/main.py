@@ -55,7 +55,9 @@ from evomind.review.providers import (
     structured_output_method,
 )
 from evomind.review.reviewer import ReviewError, make_reviewer
-from evomind.review.routing import RoutePlan, make_routed_reviewer, plan_routes
+from evomind.review.routing import (
+    AUTO_BY_DEFAULT, RoutePlan, default_routing, make_routed_reviewer, plan_routes,
+)
 from evomind.review.select import DEFAULT_LIMIT, eligible_files
 from evomind.review.store import Store
 from evomind.review.tracking import feedback_summary, mark_invented, review_metrics
@@ -667,7 +669,7 @@ class ReviewPlanRequest(BaseModel):
     provider: str = "openai"
     model: str | None = Field(None, max_length=100)
     fraction: float = Field(0.10, gt=0, le=1)
-    routing: Literal["fixed", "auto"] = "fixed"
+    routing: Literal["fixed", "auto"] | None = None
 
 
 class ReviewRequest(ReviewPlanRequest):
@@ -816,6 +818,7 @@ def quality_feedback(req: FeedbackRequest) -> dict:
 def review_config() -> dict:
     return {"enabled": REVIEW_ENABLED, "fixes": FIX_ENABLED, "providers": list(DEFAULT_MODELS),
             "tracking": TRACKING, "routing": {p: m for p in DEFAULT_MODELS if (m := strong_model(p))},
+            "routing_default": list(AUTO_BY_DEFAULT),
             "models": {p: {"review": m, "check": check_model(p)} for p, m in DEFAULT_MODELS.items()}}
 
 
@@ -833,7 +836,8 @@ def review_plan(req: ReviewPlanRequest) -> dict:
     return {"files": [{"path": posix(t.path), "risk": t.risk} for t in targets],
             "files_total": len(eligible_files(scores, sources)), "estimate_tokens": estimate_tokens(targets, True),
             "provider": provider, "review_model": review_model, "check_model": checker, "limit": DEFAULT_LIMIT,
-            "routes": plan_routes(targets, provider, req.model, req.routing).to_dict()}
+            "routes": plan_routes(targets, provider, req.model,
+                                  req.routing or default_routing(provider)).to_dict()}
 
 
 @app.post("/review/stream")
@@ -847,7 +851,7 @@ def review_stream(req: ReviewRequest) -> StreamingResponse:
         scores, sources = result.file_risk_scores, result.latest_snapshots
         method = structured_output_method(provider)
         routes = plan_routes(build_targets(scores, sources, req.fraction, DEFAULT_LIMIT), provider, req.model,
-                             req.routing)
+                             req.routing or default_routing(provider))
         used = [routes]
 
         def fall_back() -> None:

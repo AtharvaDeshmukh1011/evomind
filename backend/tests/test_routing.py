@@ -9,7 +9,7 @@ from evomind.review import providers
 from evomind.review.graph import review_targets
 from evomind.review.providers import DEFAULT_MODELS, STRONG_MODELS, ProviderError, strong_model
 from evomind.review.reviewer import Chunk, FileReview, Finding, ReviewOutcome, ReviewTarget
-from evomind.review.routing import RoutePlan, make_routed_reviewer, models_used, plan_routes
+from evomind.review.routing import RoutePlan, default_routing, make_routed_reviewer, models_used, plan_routes
 
 CHEAP, STRONG = DEFAULT_MODELS["openai"], STRONG_MODELS["openai"]
 CHUNK = Chunk(start=1, end=1, part=1, parts=1)
@@ -63,6 +63,11 @@ def test_falls_back_to_one_model(targets, provider, model, routing, cheap):
 def test_falls_back_when_both_models_are_the_same(monkeypatch):
     monkeypatch.setitem(providers.STRONG_MODELS, "openai", CHEAP)
     assert plan_routes(_targets(5), "openai", routing="auto").routing == "fixed"
+
+
+@pytest.mark.parametrize("provider, routing", [("openai", "auto"), ("anthropic", "fixed"), ("gemini", "fixed"), ("groq", "fixed")])
+def test_auto_is_the_default_only_where_it_was_measured(provider, routing):
+    assert default_routing(provider) == routing
 
 
 def test_unknown_routing_is_rejected():

@@ -25,7 +25,7 @@ const RUNS = [
   run(1, 0.17, 0.42),
 ];
 const FEEDBACK = { real: 3, false: 1, precision: 0.75 };
-const CONFIG = { enabled: true, fixes: true, tracking: true, providers: ['openai', 'groq'], routing: { openai: 'gpt-5.5' }, models: {} };
+const CONFIG = { enabled: true, fixes: true, tracking: true, providers: ['openai', 'groq'], routing: { openai: 'gpt-5.5' }, routing_default: ['openai'], models: {} };
 
 const finding = (id, verdict, extra) => ({
   id, verdict, invented: false, path: 'src/click/core.py', line: 12, severity: 'high', category: 'logic', title: `Finding ${id}`,
@@ -129,19 +129,20 @@ describe('labels and model choice in AI review', () => {
     cy.get('.nav-item[data-view="review"]').click();
   });
 
-  it('offers auto routing only where it works and explains the plan', () => {
-    cy.get('#reviewRouting').should('be.enabled').and('have.value', 'fixed').select('auto');
+  it('uses auto routing by default only where it works and explains the plan', () => {
+    cy.get('#reviewRouting').should('be.enabled').and('have.value', 'auto');
     cy.get('#reviewProvider').select('groq');
     cy.get('#reviewRouting').should('be.disabled').and('have.value', 'fixed');
     cy.get('#reviewRoutingNote').should('contain', 'works with OpenAI only');
     cy.get('#reviewProvider').select('openai');
-    cy.get('#reviewRouting').select('auto');
+    cy.get('#reviewRouting').should('have.value', 'auto');
     cy.get('#reviewPlanBtn').click();
     cy.wait('@plan').its('request.body.routing').should('eq', 'auto');
     cy.get('#reviewPlanText').should('contain', 'gpt-5.5 for the 3 riskiest and gpt-5.4-mini for the other 4');
   });
 
   it('saves, clears and reports a failed label', () => {
+    cy.get('#reviewRouting').select('fixed');
     cy.get('#reviewPlanBtn').click();
     cy.get('#reviewKey').type('not-a-key');
     cy.get('#reviewStart').click();

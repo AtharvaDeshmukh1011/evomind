@@ -47,8 +47,13 @@
     say(routingNote, text);
   }
 
-  function applyConfig() {
+  function resetRouting() {
+    routingSelect.value = (config.routing_default || []).includes($('reviewProvider').value) ? 'auto' : 'fixed';
     syncRouting();
+  }
+
+  function applyConfig() {
+    resetRouting();
     if (config.enabled) return;
     [planBtn, startBtn, prBtn].forEach((b) => { b.disabled = true; });
     say(statusEl, 'AI review is switched off on this public server. Run EvoMind locally to review with your own API key.');
@@ -243,10 +248,14 @@
     return rest > 0 ? `${first} and ${escapeHtml(routes.cheap_model)} for the other ${rest}` : first;
   }
 
-  [routingSelect, $('reviewProvider')].forEach((el) => el.addEventListener('change', () => {
+  routingSelect.addEventListener('change', () => {
     syncRouting();
     planBox.hidden = true;
-  }));
+  });
+  $('reviewProvider').addEventListener('change', () => {
+    resetRouting();
+    planBox.hidden = true;
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

@@ -262,3 +262,12 @@ def test_auto_routing_sends_the_riskiest_file_to_the_strong_model(monkeypatch, a
     strong = {path for path, model in used if model == "gpt-5.5"}
     assert strong == set(routes["strong_paths"]) and "f1.py" in strong and "f0.py" not in strong
     assert main._store.runs()[0]["routing"] == "auto"
+
+
+@pytest.mark.parametrize("provider, model, routing, expected", [
+    ("openai", None, None, "auto"), ("openai", None, "fixed", "fixed"), ("openai", "gpt-5.4-mini", None, "fixed"),
+    ("anthropic", None, None, "fixed"), ("anthropic", None, "auto", "auto"),
+])
+def test_the_default_routing_depends_on_the_provider(analysed, provider, model, routing, expected):
+    body = {"repo": REPO, "provider": provider, "model": model, "routing": routing, "fraction": 1.0}
+    assert client.post("/review/plan", json=body).json()["routes"]["routing"] == expected

@@ -10,6 +10,7 @@ from evomind.review.providers import DEFAULT_MODELS, classify_error, normalise_p
 from evomind.review.reviewer import Chunk, Reviewer, ReviewOutcome, ReviewTarget
 
 ROUTINGS = ("fixed", "auto")
+AUTO_BY_DEFAULT = ("openai",)
 STRONG_SHARE = 0.3
 NOT_ALLOWED = ("model", "auth", "no_credit")
 
@@ -38,6 +39,10 @@ class RoutePlan:
             "strong_model": self.strong_model,
             "strong_paths": sorted(self.strong_paths),
         }
+
+
+def default_routing(provider: str) -> str:
+    return "auto" if provider in AUTO_BY_DEFAULT else "fixed"
 
 
 def plan_routes(targets: list[ReviewTarget], provider: str, review_model: str | None = None,

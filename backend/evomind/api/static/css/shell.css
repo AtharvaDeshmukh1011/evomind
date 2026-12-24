@@ -35,3 +35,22 @@ body:not(.locked) { font-size: 15px; line-height: 1.5; }
 .title-aside:empty, .scanning .title-aside, .scanning .title-meta { display: none; }
 .title-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 4px; color: var(--soft); font-size: 14px; line-height: 28px; }
 .title-meta .stamp { font-size: 14px; }
+.title-meta .stamp:empty { display: none; }
+.scan-open, .scan-go { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-decoration-color: var(--hair); text-decoration-thickness: 1px; text-underline-offset: 5px; cursor: pointer; transition: text-decoration-color 160ms ease; }
+.sheet:has(#emptyState:not([hidden])) .scan-open { display: none; }
+.scan-open:hover, .scan-go:hover { text-decoration-color: currentColor; }
+
+.scan-again { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 420ms var(--ease), visibility 0s 420ms; }
+.scan-again.open { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows 420ms var(--ease), visibility 0s; }
+.scan-again .scope { position: relative; min-height: 0; max-width: none; overflow: hidden; gap: 28px; }
+.scan-again .scope::after { content: ""; position: absolute; left: 0; right: 0; bottom: 28px; height: 1px; background: var(--ink); transform: scaleX(0); transform-origin: 0 50%; transition: transform 620ms var(--ease); }
+.scan-again.open .scope::after { transform: none; }
+.scan-again .repo, .scan-again .repo:hover, .scan-again .repo:focus-visible { height: 56px; margin-bottom: 28px; padding: 0 36px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; font: 400 20px var(--mono); text-overflow: ellipsis; }
+.scan-again .clear-repo { right: 0; top: 28px; width: 32px; height: 32px; font-size: 20px; }
+.scan-again .clear-repo:hover { background: none; }
+.scan-again .scan-go { height: 56px; margin-bottom: 28px; padding: 0 2px; font-size: 16px; font-weight: 500; text-decoration-color: transparent; }
+.scan-again .scan-go:hover { text-decoration-color: currentColor; }
+.scan-again :is(.scan-go, .clear-repo):focus-visible { outline-offset: -8px; }
+
+.sheet #statusLine { display: block; max-width: 72ch; margin-bottom: 40px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); font-size: 16px; line-height: 24px; overflow-wrap: anywhere; animation: shell-in 320ms var(--ease); }
+

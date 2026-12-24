@@ -56,3 +56,35 @@
 .cycle-files li.on { background: none; }
 .cycle-files li.on b, .cycle-files li.on .dir { color: var(--ink); }
 .cycle-more { min-height: 32px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+@media (max-width: 860px) {
+  #archStage { --name: calc(100% - 96px); }
+  .loom-ends { font-size: 13px; }
+  .loom-files button { grid-template-columns: 26px minmax(0, 1fr) 26px; gap: 6px; height: 36px; padding: 0 9px; }
+  .loom-files .num { font-size: 12px; }
+  .loom-files .name { font-size: 11px; line-height: 36px; }
+  .loom-say { min-height: 68px; }
+  [data-view-panel="architecture"] .section { margin-top: 64px; }
+  [data-view-panel="architecture"] .filters .input { font-size: 16px; }
+  .cycle-card { justify-items: stretch; }
+}
+@media (max-width: 480px) {
+  .cycle-card { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .ring { margin-left: -8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play .loom-files li { animation: none; }
+}
+@media (min-width: 861px) {
+  .cycle-card:only-child .cycle-files { display: block; columns: 3 240px; column-gap: 32px; }
+  .cycle-card:only-child .cycle-files li { break-inside: avoid; }
+}
+@media (max-width: 640px) {
+  #couplingTable, #couplingTable thead, #couplingTable tbody { display: block; }
+  #couplingTable tr { display: grid; grid-template-columns: 1.25fr 1fr 1fr; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+  #couplingTable tbody tr:last-child { border-bottom: 0; }
+  #couplingTable th, #couplingTable td { height: auto; padding: 2px 0; border: 0; text-align: left; }
+  #couplingTable th:first-child, #couplingTable td:first-child { grid-column: 1 / -1; }
+  #couplingTable th .sort { min-height: 28px; }
+  #couplingTable .meter { display: none; }
+}

@@ -81,3 +81,16 @@ body:not(.locked) { font-size: 15px; line-height: 1.5; }
 .start-how p { margin-top: 6px; color: var(--soft); font-size: 14px; }
 
 .section-head h2 { font: 600 20px/1.3 var(--font); }
+.section-head .meta { color: var(--soft); }
+.stage-canvas { display: block; width: 100%; }
+
+.to-top { right: 20px; bottom: 20px; border: 0; background: var(--ground); color: var(--soft); box-shadow: none; transform: translateY(6px); }
+.to-top:hover { background: var(--ground); color: var(--ink); }
+
+::view-transition-group(results) { animation: none; }
+::view-transition-old(results) { animation: shell-out 140ms ease both; }
+::view-transition-new(results) { animation: shell-fade 300ms ease 80ms both; }
+.swap-far::view-transition-old(results) { animation: none; opacity: 0; }
+@keyframes shell-out { to { opacity: 0; } }
+@keyframes shell-fade { from { opacity: 0; } }
+

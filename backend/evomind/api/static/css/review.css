@@ -127,3 +127,26 @@
 [data-view-panel="review"] .switch::after { content: none; }
 [data-view-panel="review"] #prReviewResult { grid-column: 1 / -1; }
 [data-view-panel="review"] #prReviewResult .foot { margin-top: 32px; font-size: 15px; }
+
+@media (max-width: 860px) {
+  [data-view-panel="review"] .review-top, [data-view-panel="review"] .finding, [data-view-panel="review"] .more li { grid-template-columns: minmax(0, 1fr); }
+  [data-view-panel="review"] .review-side { margin-top: 20px; }
+  [data-view-panel="review"] #reviewForm[hidden] ~ .status-text { margin-top: 0; }
+  [data-view-panel="review"] .review-side .field { grid-template-columns: 96px minmax(0, 1fr); }
+  [data-view-panel="review"] .review-side .field .input, [data-view-panel="review"] .review-setup #reviewRouting { height: 46px; font-size: 16px; }
+  [data-view-panel="review"] .btn, [data-view-panel="review"] .btn.small, [data-view-panel="review"] .label-row .btn, [data-view-panel="review"] .more li .label-row .btn { height: 44px; }
+  [data-view-panel="review"] .review-plan { align-items: flex-start; gap: 6px; }
+  [data-view-panel="review"] .finding-words { position: static; }
+  [data-view-panel="review"] .finding h3 { font-size: 23px; }
+  [data-view-panel="review"] .steps li.active { font-size: 19px; }
+  .sieve-facts > div { width: 122px; flex-direction: column-reverse; align-items: flex-start; gap: 3px; font-size: 13px; }
+  .sieve-facts dd { font-size: 24px; }
+  .sieve-facts dt span { font-size: 12px; }
+  .sieve-facts .at-likely dt { font-size: 15px; }
+  .sieve-facts .at-likely dd { font-size: 44px; }
+  .sieve-checker { width: 122px; font-size: 12px; line-height: 1.35; }
+  .sieve-field { left: 138px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-view-panel="review"] .steps li, [data-view-panel="review"] .steps .spinner { animation: none; }
+}

@@ -10,3 +10,9 @@
   84% { transform: translateY(-2px) rotate(-6.6deg) scale(1.02); }
   100% { transform: rotate(-7deg); }
 }
+.stamp-mark { position: absolute; box-sizing: border-box; border: 3px solid var(--f-red); border-radius: 7px; outline: 2px solid var(--f-red); outline-offset: 3px; opacity: 0; transform: translate(5px, 6px) rotate(-5.4deg); filter: url(#inked); pointer-events: none; z-index: -1; }
+.stamp-mark.on { opacity: 0.32; transition: opacity 60ms linear 170ms; }
+@media (prefers-reduced-motion: reduce) {
+  .rubber-stamp.thump, .has-intro.intro-go .rubber-stamp.thump { animation: none; }
+  .rubber-stamp:active { scale: none; }
+}

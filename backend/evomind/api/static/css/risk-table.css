@@ -84,3 +84,23 @@
 
 #recModal { padding: 20px; background: color-mix(in srgb, var(--ground) 96%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; animation: rec-fade 200ms ease both; }
 #recModal[hidden] { display: none; }
+#recModal .dialog { width: min(680px, 100%); border: 0; border-radius: 0; background: var(--ground); box-shadow: none; animation: rec-in 420ms var(--ease) both; }
+#recModal.closing { animation: rec-out 150ms ease both; }
+#recModal.closing .dialog { animation: rec-out 150ms ease both; }
+#recModal header { padding: 4px 4px 20px; border: 0; background: var(--ground); }
+#recModal h2 { font: 600 28px/1.25 var(--font); letter-spacing: -0.02em; }
+#recModal .path { margin-top: 8px; color: var(--soft); font-size: 15px; line-height: 1.5; }
+#recModal .body { padding: 4px 4px 24px; font-size: 17px; line-height: 1.6; }
+#recModal .body .muted, #recModal .error-text { color: var(--ink); }
+#recModal .summary { margin-bottom: 28px; }
+#recModal .suggestion { padding: 0 0 24px; border: 0; }
+#recModal .suggestion .head { display: block; font-weight: 600; overflow-wrap: anywhere; }
+#recModal .priority { margin-left: 12px; color: var(--soft); font-size: 14px; font-weight: 400; }
+#recModal .suggestion p { margin-top: 4px; color: var(--soft); overflow-wrap: anywhere; }
+#recClose { flex: none; width: 40px; height: 40px; padding: 0; border: 0; background: none; color: var(--ink); }
+#recClose svg { width: 22px; height: 22px; transition: transform 260ms var(--ease); }
+#recClose:hover svg { transform: rotate(90deg); }
+@keyframes rec-fade { from { opacity: 0; } }
+@keyframes rec-in { from { opacity: 0; transform: scale(0.965); } }
+@keyframes rec-out { to { opacity: 0; } }
+

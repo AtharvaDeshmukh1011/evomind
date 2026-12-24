@@ -202,8 +202,59 @@ const { openRecommendation, closeRecommendation } = (() => {
   let closing = 0;
   let request = 0;
 
+  function show(filePath, html) {
+    if (modal.hidden) returnFocus = document.activeElement;
+    clearTimeout(closing);
+    modal.classList.remove('closing');
+    filePathEl.textContent = displayPath(filePath);
+    body.innerHTML = html;
+    modal.hidden = false;
+    closeBtn.focus();
+  }
 
+  function close() {
+    if (modal.hidden || modal.classList.contains('closing')) return;
+    request++;
+    const done = () => {
+      modal.hidden = true;
+      modal.classList.remove('closing');
+      if (returnFocus && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+    };
+    if (reduceMotion) { done(); return; }
+    modal.classList.add('closing');
+    closing = setTimeout(done, 150);
+  }
 
+  async function open(filePath) {
+    if (!LIVE || savedOnly) {
+      show(filePath, !LIVE
+        ? `<p class="muted">AI recommendations need ${LIVE_ONLY}</p>`
+        : '<p class="muted">This is a saved analysis, so the server has no source code to show the model. Press Analyze to scan the repository again, then ask.</p>');
+      return;
+    }
+    const mine = ++request;
+    show(filePath, '<p class="status-text"><span class="spinner" aria-hidden="true"></span>Asking the model for a recommendation…</p>');
+    let html;
+    try {
+      const res = await fetch(`${API}/recommend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repo: currentRepo, file_path: filePath }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Recommendation failed.');
+      const suggestions = data.suggestions.length
+        ? data.suggestions.map(s => `<div class="suggestion">
+            <div class="head">${escapeHtml(s.issue)}<span class="priority">${escapeHtml(s.priority)} priority</span></div>
+            <p>${escapeHtml(s.recommendation)}</p>
+          </div>`).join('')
+        : '<p class="muted">The model did not flag any concrete issues.</p>';
+      html = `<p class="summary">${escapeHtml(data.summary)}</p>${suggestions}`;
+    } catch (err) {
+      html = `<p class="error-text">${escapeHtml(err.message)}</p>`;
+    }
+    if (mine === request) body.innerHTML = html;
+  }
 
   closeBtn.addEventListener('click', close);
   modal.addEventListener('click', (e) => { if (e.target === modal) close(); });

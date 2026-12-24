@@ -1,0 +1,10 @@
+#kpis { display: block; max-width: 1180px; margin: 72px 0; border: 0; border-radius: 0; background: none; color: var(--soft); font-size: 22px; line-height: 1.6; letter-spacing: -0.01em; text-wrap: pretty; }
+#kpis .fact { margin-right: 0.35em; }
+#kpis b { color: var(--ink) !important; font-weight: 500; }
+#kpis b.hot { color: var(--red) !important; }
+#kpis .fact > .keep { white-space: nowrap; }
+#kpis small { margin-left: 0.28em; font-size: inherit; }
+#kpis .mono { color: var(--ink); font-family: var(--mono); font-size: 0.88em; overflow-wrap: anywhere; }
+#kpis .fact:has(#statTopRisk:not([data-count])) :is(.w, b), #kpis .fact:has(#statRising:not([data-count])) :is(.w, b) { display: none; }
+#kpis .fact:has(#statTopRisk:not([data-count])) .mono { color: inherit; font: inherit; }
+

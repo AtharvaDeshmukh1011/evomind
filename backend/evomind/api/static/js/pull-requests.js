@@ -306,6 +306,18 @@ const prResult = document.getElementById('prResult');
 
   const WORDS = { 1: 'this file', 2: 'these two files', 3: 'these three files' };
   const RIDER = { 1: 'the only file scored', 2: 'the two files scored', 3: 'the three riskiest files' };
+  function showExample(data, play) {
+    built = data;
+    const top = (data.top_risk_files || []).slice(0, 3).map((f) => ({ path: f.file_path, risk_score: f.risk_score }));
+    say.textContent = top.length ? `If a pull request touched ${WORDS[top.length]}` : 'No example to draw';
+    sub.textContent = top.length
+      ? `An example, not a real pull request. It uses ${RIDER[top.length]} in this analysis.`
+      : 'This analysis scored no files.';
+    prResult.innerHTML = top.length
+      ? `<ol class="pr-example">${top.map((f, i) => `<li data-mark="${i}"><span class="n num">${i + 1}</span><span class="pr-path">${splitPath(f.path)}</span><span class="pr-score num${f.risk_score >= HIGH ? ' high' : ''}">${f.risk_score.toFixed(3)}</span></li>`).join('')}</ol>`
+      : '';
+    show(top, 'example', play);
+  }
 
 
 

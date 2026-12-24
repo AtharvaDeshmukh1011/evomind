@@ -123,7 +123,38 @@ const applyRiskView = (() => {
     return moving;
   });
 
+  function inView() {
+    const r = table.getBoundingClientRect();
+    return r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  }
 
+  function flip(change, next) {
+    const animate = !still() && inView();
+    const before = new Map(animate ? shown.map(row => [row, row.tr.offsetTop + row.pos.y]) : []);
+    change();
+    const left = new Set(next);
+    shown.forEach(row => { if (!left.has(row)) rest(row); });
+    shown = next;
+    if (!animate) { shown.forEach(rest); return; }
+    const tops = shown.map(row => row.tr.offsetTop);
+    const viewTop = -table.offsetParent.getBoundingClientRect().top;
+    const viewBottom = viewTop + innerHeight;
+    const nearEdge = (top, height) => {
+      if (top < viewTop - height) return viewTop - height - (viewTop - height - top) * 0.15;
+      if (top > viewBottom) return viewBottom + (top - viewBottom) * 0.15;
+      return top;
+    };
+    shown.forEach((row, i) => {
+      if (before.has(row)) {
+        row.pos.y = nearEdge(before.get(row), row.tr.offsetHeight) - tops[i];
+        row.tr.style.transform = row.pos.y ? `translateY(${row.pos.y.toFixed(2)}px)` : '';
+      } else {
+        rest(row);
+        if (before.size) row.tr.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
+      }
+    });
+    glide.wake();
+  }
 
   tbody.addEventListener('click', (e) => {
     const ask = e.target.closest('.ai-btn');

@@ -286,6 +286,14 @@
     loop.wake();
   }
 
+  function readScales() {
+    if (scene !== 'detail') return;
+    scales = [...whysEl.querySelectorAll('.rk-scale')].map((el) => {
+      let x = 0, y = 0;
+      for (let e = el; e && e !== detailEl; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
+      return { x, y: y - lift + el.offsetHeight, w: el.offsetWidth, h: el.offsetHeight };
+    });
+  }
 
   const paint = (f, x, y, w, h, q, a, m) => {
     const p = f.pg;
@@ -354,6 +362,23 @@
     }
   }
 
+  function layoutDetail() {
+    const reasons = current.t.reasons || [];
+    const own = capped || !hasSize ? -1 : reasons.findIndex((r) => r.feature === 'loc');
+    current.host = Math.max(0, own);
+    const s = scales[current.host];
+    if (!s) { files.forEach((f) => { f.cg.a = 0; }); return; }
+    const n = files.length, gap = s.w / Math.max(1, n - 1), width = Math.min(3, Math.max(1, gap * 0.45));
+    const me = current.f;
+    let order;
+    if (own >= 0) order = [...files].sort((a, b) => a.loc - b.loc || (a === me ? 1 : b === me ? -1 : a.i - b.i));
+    else { order = files.filter((f) => f !== me); order.splice(slot(reasons[0], n), 0, me); }
+    const most = order[n - 1].loc;
+    order.forEach((f, i) => {
+      const h = own >= 0 ? 6 + Math.sqrt(f.loc / most) * (s.h - 8) : f === me ? 46 : 14;
+      paint(f, s.x + (n > 1 ? i * gap : 0), s.y - h / 2, f === me ? 6 : width, h, width / 2, f === me ? 1 : 0.42, f === me ? 1 : 0);
+    });
+  }
 
   const slot = (reason, n) => M.clamp(Math.round((n - 1) * reason.percentile), 0, n - 1);
 
@@ -379,6 +404,27 @@
     draw(performance.now());
   }
 
+  function drawScales(g, t) {
+    if (scene !== 'detail') return false;
+    const reasons = current.t.reasons || [], n = Math.min(files.length, 120);
+    let moving = false;
+    scales.forEach((s, j) => {
+      if (j === current.host) return;
+      const k = M.progress(t, detailAt + 300 + j * 140, 700), gap = s.w / Math.max(1, n - 1), width = Math.min(3, Math.max(1, gap * 0.45)), me = slot(reasons[j], n);
+      if (k < 1) moving = true;
+      g.fillStyle = ink;
+      g.globalAlpha = 0.42;
+      for (let i = 0; i < n; i++) {
+        const h = 14 * M.clamp(k * 2.2 - i / n * 1.2, 0, 1);
+        if (i !== me && h) g.fillRect(s.x + i * gap - width / 2, s.y - h, width, h);
+      }
+      const h = 46 * M.outCubic(M.clamp(k * 2.2 - me / n * 1.2, 0, 1));
+      g.fillStyle = red;
+      g.globalAlpha = 1;
+      g.fillRect(s.x + (n > 1 ? me * gap : 0) - 3, s.y - h, 6, h);
+    });
+    return moving;
+  }
 
   function draw(t) {
     let g = box.g, moving = false;
@@ -525,6 +571,20 @@
     setNow(to);
   });
 
+  function reasonText(r) {
+    const v = r.value, shown = v >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString('en') : String(Number(v.toFixed(1)));
+    if (COUNTED[r.feature]) return `${shown} ${COUNTED[r.feature][shown === '1' ? 0 : 1]}`;
+    const label = String(r.label);
+    return `${label[0].toUpperCase()}${label.slice(1)} ${shown}`;
+  }
+  function standing(r) {
+    const n = capped || !hasSize ? 0 : files.length;
+    const above = n > 1 ? M.clamp((r.percentile * n - 1) / (n - 1), 0, 1) : r.percentile;
+    if (above >= 0.995) return 'highest of all files';
+    if (above >= 0.5) return `higher than ${Math.floor(above * 100 + 1e-6)}% of files`;
+    if (above <= 0.005) return 'lowest of all files';
+    return `lower than ${Math.floor((1 - above) * 100 + 1e-6)}% of files`;
+  }
 
   backEl.addEventListener('click', back);
   askEl.addEventListener('click', () => { if (current) openRecommendation(current.f.raw); });

@@ -613,6 +613,20 @@
     if (e > 3850) finishIntro();
   }
 
+  function openOverlay(x, y) {
+    const el = document.createElement('canvas'), dpr = Math.min(2, Math.max(1, devicePixelRatio || 1));
+    el.className = 'rk-overlay';
+    el.setAttribute('aria-hidden', 'true');
+    el.width = Math.round(innerWidth * dpr);
+    el.height = Math.round(innerHeight * dpr);
+    document.body.append(el);
+    overlay = { el, g: el.getContext('2d'), dpr, w: innerWidth, h: innerHeight, x, y, until: performance.now() + 1300 };
+  }
+  function dropOverlay() {
+    if (!overlay) return;
+    overlay.el.remove();
+    overlay = null;
+  }
 
   function setHover(r) {
     if (hover === r || scene !== 'rank') return;

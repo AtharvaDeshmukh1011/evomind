@@ -66,3 +66,15 @@
 
 [data-view-panel="review"] .findings { gap: 88px; margin-top: 44px; }
 [data-view-panel="review"] .finding { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 64px; align-items: start; padding: 0; border: 0; border-radius: 0; background: none; scroll-margin-top: 32px; }
+[data-view-panel="review"] [data-index]:focus { outline: none; }
+[data-view-panel="review"] .finding-words { display: grid; gap: 18px; min-width: 0; position: sticky; top: 32px; }
+[data-view-panel="review"] .finding-code { min-width: 0; }
+[data-view-panel="review"] .finding header { display: block; }
+[data-view-panel="review"] .finding h3 { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; overflow-wrap: anywhere; }
+[data-view-panel="review"] .finding .loc { display: block; margin: 10px 0 0; color: var(--ink); font-size: 14px; }
+[data-view-panel="review"] .finding .verdict { margin-top: 6px; color: var(--soft); }
+[data-view-panel="review"] .finding p, [data-view-panel="review"] .finding dd { line-height: 1.6; overflow-wrap: anywhere; }
+[data-view-panel="review"] .finding dl { display: block; margin: 0; }
+[data-view-panel="review"] .finding dt { color: var(--soft); }
+[data-view-panel="review"] .finding dd { margin: 2px 0 0; }
+[data-view-panel="review"] .finding dd + dt { margin-top: 14px; }

@@ -1,0 +1,25 @@
+[data-view-panel="model"] { --pin: 11px; }
+[data-view-panel="model"].arrive :is(tbody tr, .bar-row, .track i) { animation: none; }
+#modelStage { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 72px; align-items: start; }
+#modelStage .pairs-ask { font-size: 22px; line-height: 1.35; font-weight: 500; text-wrap: balance; }
+#modelStage .pairs-big { margin: 18px 0 14px -12px; font-size: 240px; line-height: 0.9; font-weight: 500; letter-spacing: -0.06em; }
+#modelStage .pairs-answer { font-size: 22px; line-height: 1.35; font-weight: 500; text-wrap: balance; }
+#modelStage .pairs-guess { margin-top: 10px; color: var(--soft); font-size: 16px; }
+#modelStage .pairs-models { display: grid; justify-items: start; gap: 2px; margin-top: 28px; }
+#modelStage .pairs-models button { display: flex; gap: 14px; min-height: 36px; padding: 6px 0; border: 0; background: none; color: var(--soft); font: 400 16px/24px var(--font); cursor: pointer; }
+#modelStage .pairs-models button span:first-child { background: linear-gradient(currentColor, currentColor) 0 100% / 0 1.5px no-repeat; transition: background-size 420ms var(--ease); }
+#modelStage .pairs-models button:hover, #modelStage .pairs-models button[aria-pressed="true"] { color: var(--ink); }
+#modelStage .pairs-models button[aria-pressed="true"] { font-weight: 500; }
+#modelStage .pairs-models button[aria-pressed="true"] span:first-child { background-size: 100% 1.5px; }
+#modelStage .pairs-used { margin-top: 8px; color: var(--soft); font-size: 14px; }
+#modelStage .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#modelStage .pairs-key { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-bottom: 14px; color: var(--soft); font-size: 14px; }
+#modelStage .pairs-key span { display: inline-flex; align-items: center; gap: 8px; }
+[data-view-panel="model"] .dot { width: var(--pin); height: var(--pin); border-radius: 50%; background: var(--ink); }
+[data-view-panel="model"] .dot.hot { background: var(--red); }
+#modelStage canvas { height: 470px; }
+#modelStage .pairs-split { margin-top: 14px; font-size: 16px; }
+#modelStage .pairs-split b, #history b, [data-view-panel="model"] figcaption b { font-weight: 500; }
+#modelStage .pairs-note { max-width: 78ch; margin-top: 6px; color: var(--soft); font-size: 14px; }
+
+#history { margin: 88px 0 0; }

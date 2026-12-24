@@ -548,6 +548,70 @@
   const skip = () => { if (intro) finishIntro(); };
   const skipScroll = () => { if (intro && Math.abs(scrollY - intro.y) > 8) { dropOverlay(); finishIntro(); } };
 
+  function startIntro(shapes) {
+    stopIntro();
+    stopPlay();
+    dropOverlay();
+    now = T1;
+    knob();
+    const from = new Map((shapes || []).filter((s) => s && Number.isFinite(s.x) && Number.isFinite(s.y)).map((s) => [displayPath(s.file_path), s]));
+    const handed = from.size > 0;
+    const at = offset(stage), ox = at.x - scrollX, oy = at.y - scrollY;
+    files.forEach((f) => {
+      const s = from.get(f.path);
+      for (const k in f.pv) f.pv[k] = 0;
+      f.cv.a = f.cv.m = 0;
+      if (s) {
+        Object.assign(f.p, { x: s.x - ox, y: s.y - oy, w: s.w, h: s.h, q: Math.min(s.w, s.h) * 0.16 });
+        f.c.a = 1;
+        f.c.m = M.clamp(Number(s.hot) || 0, 0, 1);
+      } else {
+        Object.assign(f.p, { x: f.fx, y: f.fy + 24, w: 0, h: 0, q: 0 });
+        f.c.a = f.c.m = 0;
+      }
+      f.hot = handed ? heat(f.risk) : 0;
+    });
+    if (handed) openOverlay(ox, oy);
+    intro = { start: 0, handed, step: 0, y: scrollY };
+    setStatus(capped ? `The ${files.length} riskiest files` : plural(files.length, 'file'), hasSize ? `Bigger circle, more code.${handed ? ' Redder means riskier.' : ''}` : handed ? 'Redder means riskier.' : '');
+    const cx = W / 2, cy = fieldH / 2, far = Math.hypot(cx, cy) || 1;
+    go('field', (f) => Math.hypot(f.fx - cx, f.fy - cy) / far * (handed ? 260 : 620));
+    fit();
+    SKIP.forEach((type) => addEventListener(type, skip, { passive: true, capture: true }));
+    addEventListener('scroll', skipScroll, { passive: true });
+  }
+  function setStatus(head, sub) {
+    statusEl.innerHTML = `<b>${escapeHtml(head)}</b><span>${escapeHtml(sub)}</span>`;
+  }
+  function stopIntro() {
+    intro = null;
+    scan = null;
+    SKIP.forEach((type) => removeEventListener(type, skip, { capture: true }));
+    removeEventListener('scroll', skipScroll);
+  }
+  function finishIntro() {
+    stopIntro();
+    toRank(true);
+  }
+  function runIntro(t) {
+    if (!intro.start) intro.start = t;
+    const e = t - intro.start;
+    if (intro.handed) { if (e > 1750) finishIntro(); return; }
+    if (e > 1450 && !intro.step) { intro.step = 1; setStatus('Looking for the next bug', 'Redder means riskier.'); }
+    if (e > 1500 && e < 3250) {
+      const x0 = Math.min(...files.map((f) => f.fx - f.fr)) - 16, x1 = Math.max(...files.map((f) => f.fx + f.fr)) + 16;
+      if (!intro.x1) { intro.x0 = x0; intro.x1 = x1; }
+      const x = intro.x0 + (intro.x1 - intro.x0) * M.inOut(M.progress(e, 1500, 1750));
+      scan = { x };
+      files.forEach((f) => { if (!f.hot && f.fx < x) f.hot = heat(f.risk); });
+      dirty = true;
+    } else if (e >= 3250 && scan) {
+      scan = null;
+      files.forEach((f) => { f.hot = heat(f.risk); });
+      dirty = true;
+    }
+    if (e > 3850) finishIntro();
+  }
 
 
   function setHover(r) {

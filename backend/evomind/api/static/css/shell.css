@@ -54,3 +54,17 @@ body:not(.locked) { font-size: 15px; line-height: 1.5; }
 
 .sheet #statusLine { display: block; max-width: 72ch; margin-bottom: 40px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); font-size: 16px; line-height: 24px; overflow-wrap: anywhere; animation: shell-in 320ms var(--ease); }
 
+#progressPanel { max-width: 720px; margin-top: 44px; }
+#progressPanel .section-head { flex-wrap: nowrap; align-items: baseline; margin-bottom: 28px; }
+#progressPanel .meta { max-width: 60ch; }
+#progressElapsed { color: var(--ink); font-size: 20px; }
+.steps { border: 0; border-radius: 0; }
+.steps li, .steps li + li { min-height: 34px; padding: 5px 0; border: 0; animation: shell-in 420ms var(--ease); }
+.steps li > span:last-child { transform-origin: 0 50%; transition: color 300ms ease; }
+.steps li.active { min-height: 52px; color: var(--ink); font-size: 24px; font-weight: 500; line-height: 32px; }
+.steps .spinner { width: 9px; height: 9px; border: 0; background: var(--ink); vertical-align: 2px; animation: shell-pulse 1.4s ease-in-out infinite; }
+@keyframes shell-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes shell-pulse { 50% { opacity: 0.25; transform: scale(0.7); } }
+.motion-paused .steps .spinner { animation: none; }
+
+.start { gap: 48px; padding-top: 12px; }

@@ -1,6 +1,6 @@
 import { reduce, smooth } from './shared.js?v=1';
 import { play } from './sound.js?v=2';
-import { startFigure } from './figure.js?v=3';
+import { startFigure } from './figure.js?v=4';
 
 const front = document.getElementById('hero');
 const figCanvas = document.getElementById('fig');
@@ -56,7 +56,7 @@ function drawCloud() {
   add(roughPath(cloudPoints(w, h, 9)), { fill: 'none', stroke: ink, 'stroke-width': 1.2, 'stroke-linejoin': 'round', opacity: 0.7 });
 }
 drawCloud();
-new ResizeObserver(drawCloud).observe(bubble);
+new ResizeObserver(() => { drawCloud(); placeTrail(); }).observe(bubble);
 
 document.querySelectorAll('[data-example]').forEach((b, i) => {
   const svg = document.createElementNS(NS, 'svg');
@@ -95,19 +95,54 @@ function placeTrail() {
     c.setAttribute('ry', 15 - i * 4);
   });
 }
-(function tick() {
-  requestAnimationFrame(tick);
-  if (!front.classList.contains('gone') && !front.hidden) placeTrail();
-})();
+addEventListener('resize', () => requestAnimationFrame(placeTrail));
+bubble.addEventListener('animationend', (e) => { if (e.target === bubble) placeTrail(); });
+front.querySelector('.front-ui').addEventListener('scroll', placeTrail, { passive: true });
+
+const title = front.querySelector('.front-title');
+const nudge = (el, frames, duration, delay = 0) => { if (!reduce && el.animate) el.animate(frames, { duration, delay, easing: 'ease-out' }); };
+function sendRipple(power) {
+  if (reduce || !fig) return;
+  const big = 1.12 + power * 0.5;
+  dots.forEach((c, i) => nudge(c, [{ scale: 1 }, { scale: big, offset: 0.35 }, { scale: 0.94, offset: 0.7 }, { scale: 1 }], 260, i * 45));
+  fig.ripple(power);
+}
+const rippleFrom = () => ({ x: +dots[2].getAttribute('cx'), y: +dots[2].getAttribute('cy') });
+const walls = () => {
+  const t = title.getBoundingClientRect();
+  return narrow.matches ? { left: 0, top: t.bottom + 6 } : { left: t.right + 10, top: 0 };
+};
+
+const mark = document.createElement('span');
+mark.className = 'stamp-mark';
+mark.setAttribute('aria-hidden', 'true');
+stamp.after(mark);
+function pressStamp() {
+  mark.style.left = `${stamp.offsetLeft}px`;
+  mark.style.top = `${stamp.offsetTop}px`;
+  mark.style.width = `${stamp.offsetWidth}px`;
+  mark.style.height = `${stamp.offsetHeight}px`;
+  mark.classList.add('on');
+  nudge(bubble, [{ translate: '0 0', rotate: '0deg' }, { translate: '0 5px', rotate: '0.5deg', offset: 0.2 }, { translate: '0 -2px', rotate: '-0.2deg', offset: 0.55 }, { translate: '0 0', rotate: '0deg' }], 420, 170);
+  nudge(title, [{ translate: '0 0', rotate: '0deg' }, { translate: '0 -4px', rotate: '-0.4deg', offset: 0.25 }, { translate: '0 1px', rotate: '0.1deg', offset: 0.6 }, { translate: '0 0', rotate: '0deg' }], 420, 200);
+}
 
 bubble.addEventListener('submit', () => {
   if (!input.value.trim()) return;
   stamp.classList.remove('thump');
   void stamp.offsetWidth;
   stamp.classList.add('thump');
+  if (!reduce) pressStamp();
   play('stamp', { gain: 0.8 });
 });
+let strong = false;
+document.querySelectorAll('[data-example]').forEach(b => b.addEventListener('click', () => {
+  strong = true;
+  sendRipple(1);
+  setTimeout(() => { strong = false; }, 0);
+}));
 input.addEventListener('input', () => {
+  if (!strong) sendRipple(0.24);
   line.classList.remove('struck');
   errorEl.hidden = true;
 });
@@ -124,6 +159,7 @@ document.querySelectorAll('[data-clear]').forEach(b => b.addEventListener('click
   el.focus();
 }));
 
+const INHALE = 440;
 const ease = (k) => k * k * (3 - 2 * k);
 function startRush(x0, y0) {
   const ctx = rush.getContext('2d');
@@ -190,16 +226,19 @@ export function dive(onReveal) {
   }
   front.style.setProperty('--hx', `${fig.head.x}px`);
   front.style.setProperty('--hy', `${fig.head.y}px`);
-  front.classList.add('diving');
-  play('whoosh', { gain: 0.5, rate: 0.85 });
-  fig.stop();
-  startRush(fig.head.x, fig.head.y);
+  fig.inhale();
   return new Promise(res => {
-    setTimeout(onReveal, 1250);
+    setTimeout(() => {
+      front.classList.add('diving');
+      play('whoosh', { gain: 0.5, rate: 0.85 });
+      startRush(fig.head.x, fig.head.y);
+    }, INHALE);
+    setTimeout(() => fig.stop(), INHALE + 260);
+    setTimeout(onReveal, INHALE + 1250);
     setTimeout(() => {
       front.classList.add('gone');
       res();
-    }, 2500);
+    }, INHALE + 2500);
   });
 }
 
@@ -245,9 +284,10 @@ const hasWebGL = (() => {
 
 if (hasWebGL && !location.search.includes('sample')) {
   import('/static/vendor/three.module.js')
-    .then(THREE => startFigure(THREE, figCanvas, { place, still: reduce, colors, dark: isDark }))
+    .then(THREE => startFigure(THREE, figCanvas, { place, still: reduce, colors, dark: isDark, walls, source: rippleFrom }))
     .then(f => {
       fig = f;
+      placeTrail();
       front.classList.add('fig-ready');
       narrow.addEventListener('change', () => f.resize());
     })

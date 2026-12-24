@@ -13,3 +13,15 @@
 .scan-log li span:last-child { width: 14px; color: var(--soft); }
 .focus-card .kicker { margin-bottom: 6px; color: var(--soft); font: 400 15px/1.5 var(--font); }
 .focus-card .path { font: 500 clamp(20px, 2vw, 28px)/1.3 var(--mono); }
+.focus-card .lead { margin-top: 8px; color: var(--ink); font-size: 16px; }
+.focus-card, .focus-card.in.out { transition: opacity 300ms ease, transform 500ms var(--ease); }
+
+.app.from-city :is(.shell, .title-row) { animation: city-fade 700ms ease 150ms both; }
+.app.quick { animation: city-fade 420ms ease both; }
+@keyframes city-fade { from { opacity: 0; } }
+@keyframes city-step { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 860px) {
+  .scan-log .scan-repo { font-size: 32px; }
+  .scan-log h2 { margin-top: 12px; font-size: 18px; }
+}

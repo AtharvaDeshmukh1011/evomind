@@ -319,11 +319,54 @@ const prResult = document.getElementById('prResult');
     show(top, 'example', play);
   }
 
+  function reasonList(reasons) {
+    if (!reasons || !reasons.length) return '';
+    return `<ul class="pr-why">${reasons.map((r) => {
+      const top = Math.max(1, Math.round((1 - r.percentile) * 100));
+      return `<li>${escapeHtml(r.label)} <b class="num">${formatValue(r.value)}</b>, top ${top}%, <span class="num" data-tip="If this were typical for the repository,\nrisk would fall by ${r.impact.toFixed(3)}">+${r.impact.toFixed(2)} risk</span></li>`;
+    }).join('')}</ul>`;
+  }
 
+  function trendWords(delta) {
+    if (delta === null || delta === undefined) return 'No trend yet';
+    if (delta > 0.02) return `+${delta.toFixed(2)}`;
+    if (delta < -0.02) return `−${Math.abs(delta).toFixed(2)}`;
+    return 'Steady';
+  }
 
   const fileNote = (f) => escapeHtml(String(f.note || '').replace(/\s*—\s*/g, ', '));
   const change = (f) => (f.status && f.status !== 'modified' ? ` <span class="pr-change">${escapeHtml(f.status)}</span>` : '');
 
+  function showReport(data) {
+    const scored = data.files.filter(isScored);
+    const unscored = data.files.filter((f) => !isScored(f));
+    const files = [...scored, ...unscored];
+    const high = data.high_risk_count;
+    say.innerHTML = high
+      ? `This pull request touches <b>${plural(high, 'high-risk file')}</b> (Serious or above). Worth a careful review.`
+      : scored.length ? 'No high-risk files touched.'
+        : files.length ? 'None of the changed files could be scored.' : 'This pull request changes no files.';
+    const url = /^https?:\/\//i.test(data.comment_url || '') ? data.comment_url : '';
+    sub.innerHTML = url ? `Comment posted: <a href="${escapeHtml(url)}" target="_blank" rel="noopener">view on GitHub</a>` : '';
+
+    const rows = scored.map((f, i) => `<tr data-mark="${i}">
+        <td class="n num">${i + 1}</td>
+        <td class="file"><span class="pr-path">${splitPath(f.path)}</span>${change(f)}${reasonList(f.reasons)}</td>
+        <td class="band">${escapeHtml(bandFor(f.risk_score).label)}</td>
+        <td class="trend num">${trendWords(f.trend_delta)}</td>
+        <td class="pr-score num${f.risk_score >= HIGH ? ' high' : ''}">${f.risk_score.toFixed(3)}</td>
+      </tr>`).join('');
+    const table = scored.length
+      ? `<table class="pr-table"><thead><tr><th><span class="sr-only">Number</span></th><th>Changed file</th><th>Band</th><th>Trend</th><th>Risk</th></tr></thead><tbody>${rows}</tbody></table>` : '';
+    const rest = unscored.length
+      ? `<section class="pr-unscored"><h3>Not scored</h3><ol>${unscored.map((f, i) => `<li data-mark="${scored.length + i}"><span class="n num">${scored.length + i + 1}</span><span><span class="pr-path">${splitPath(f.path)}</span>${change(f)}</span><span class="pr-note">${fileNote(f)}</span></li>`).join('')}</ol></section>` : '';
+    const model = MODEL_LABEL[data.model_name] || data.model_name;
+    const auc = Number.isFinite(data.roc_auc) ? `, ROC-AUC ${data.roc_auc.toFixed(2)}` : '';
+    const foot = scored.length
+      ? `<p class="pr-foot">Risk is the predicted chance that a file needs a bug fix${model ? `. Model: ${escapeHtml(model)}${auc}` : ''}. It says where to look first. It is not a verdict.</p>` : '';
+    prResult.innerHTML = table + rest + foot;
+    show(files, 'result', true);
+  }
 
   function status(text) {
     prStatus.hidden = false;

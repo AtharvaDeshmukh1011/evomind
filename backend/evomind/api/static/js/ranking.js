@@ -242,6 +242,28 @@
     measure();
   }
 
+  function buildDates(top) {
+    const counts = new Map();
+    top.forEach((t) => (t.trend || []).forEach((p) => { if (Number.isFinite(p.risk)) counts.set(p.date, (counts.get(p.date) || 0) + 1); }));
+    const need = Math.max(Math.min(MAX_ROWS, Math.ceil(top.length / 2)), Math.ceil(top.length * 0.4));
+    const all = [...counts.keys()].sort((a, b) => Date.parse(a) - Date.parse(b));
+    const from = all.findIndex((x) => counts.get(x) >= need);
+    dates = from < 0 ? [] : all.slice(from).map((x) => Date.parse(x));
+    if (dates.length < 2) dates = [];
+    T0 = dates[0] || 0;
+    T1 = now = dates[dates.length - 1] || 0;
+    marksEl.innerHTML = '';
+    if (!dates.length) return;
+    const years = dates.map((x) => new Date(x).getUTCFullYear());
+    const unique = new Set(years.slice(0, -1)).size === years.length - 1;
+    let edge = -1;
+    marksEl.innerHTML = dates.map((x, i) => {
+      const k = (x - T0) / (T1 - T0), last = i === dates.length - 1;
+      const room = last || (k - edge >= 0.13 && k <= 0.86);
+      if (room) edge = k;
+      return `<i style="left:${(k * 100).toFixed(2)}%"></i>${room ? `<span${last ? ' class="rk-last"' : ''} style="left:${(k * 100).toFixed(2)}%">${last ? 'Latest' : unique ? years[i] : month(x)}</span>` : ''}`;
+    }).join('');
+  }
 
   function riskAt(r) {
     if (isLatest()) return r.f.risk;
@@ -536,6 +558,42 @@
   }
 
   let lastKnob = -1;
+  function knob() {
+    if (!dates.length) return;
+    const k = M.clamp((now - T0) / (T1 - T0), 0, 1), x = Math.round(k * trackW * 10) / 10;
+    if (x !== lastKnob) { lastKnob = x; knobEl.style.transform = `translateX(${x}px)`; }
+    const latest = isLatest(), marked = dates.some((d) => Math.abs(d - now) < 2 * DAY);
+    const word = month(now);
+    setText(noteEl, latest ? `Drag back to ${new Date(T0).getUTCFullYear()}. Values between the marks are interpolated.`
+      : `${word}. How ${rows.length === 1 ? 'today’s riskiest file' : `today’s ${rows.length} riskiest files`} ranked then${marked ? '.' : ', interpolated.'}`);
+    const value = String(Math.round(k * 100)), text = latest ? `${word}, latest` : marked ? word : `${word}, interpolated`;
+    if (trackEl._v !== value + text) { trackEl._v = value + text; trackEl.setAttribute('aria-valuenow', value); trackEl.setAttribute('aria-valuetext', text); }
+  }
+  function setNow(t) {
+    now = M.clamp(t, T0, T1);
+    dirty = true;
+    knob();
+    loop.wake();
+  }
+  function showPlaying(on) {
+    playEl.firstElementChild.innerHTML = on ? PAUSE : PLAY;
+    playEl.setAttribute('aria-label', on ? 'Pause the replay' : 'Replay the risk history');
+  }
+  function stopPlay() {
+    clearTimeout(stepTimer);
+    if (!playing) return;
+    playing = false;
+    dirty = true;
+    showPlaying(false);
+  }
+  function stepPlay() {
+    if (!playing) return;
+    if (!still()) { loop.wake(); return; }
+    const next = dates.find((d) => d > now + DAY);
+    if (next === undefined) { stopPlay(); loop.wake(); return; }
+    setNow(next);
+    stepTimer = setTimeout(stepPlay, 1100);
+  }
   playEl.addEventListener('click', () => {
     if (scene !== 'rank' || !dates.length) return;
     if (playing) { stopPlay(); loop.wake(); return; }

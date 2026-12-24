@@ -8,3 +8,17 @@
 #kpis .fact:has(#statTopRisk:not([data-count])) :is(.w, b), #kpis .fact:has(#statRising:not([data-count])) :is(.w, b) { display: none; }
 #kpis .fact:has(#statTopRisk:not([data-count])) .mono { color: inherit; font: inherit; }
 
+[data-view-panel="risk"] .section-head { align-items: flex-end; gap: 16px 48px; margin-bottom: 24px; }
+[data-view-panel="risk"] .section-head h2 { font-size: 24px; letter-spacing: -0.015em; }
+[data-view-panel="risk"] .section-head .meta { margin-top: 6px; }
+[data-view-panel="risk"] .filters .count { color: var(--soft); white-space: nowrap; }
+#riskSearch { height: 40px; padding: 0 2px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: none; box-shadow: none; }
+#riskSearch:hover { border-color: var(--soft); }
+#riskSearch:focus-visible { outline: none; border-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
+#riskSearch::placeholder { color: var(--soft); }
+#riskSearch::-webkit-search-cancel-button { filter: grayscale(1); }
+#llmSzzNote { padding: 0; border: 0; background: none; color: var(--soft); }
+#llmSzzNote[hidden] { display: none; }
+[data-view-panel="risk"] .foot { margin-top: 32px; color: var(--soft); font-size: 14px; line-height: 1.6; }
+
+[data-view-panel="risk"] .table-wrap { margin: 0; padding: 0; overflow: visible; overflow-anchor: none; }

@@ -1,0 +1,12 @@
+#trail ellipse { transform-box: fill-box; transform-origin: center; }
+.bubble-row { position: relative; }
+.rubber-stamp:active { scale: 0.95; }
+.rubber-stamp.thump, .has-intro.intro-go .rubber-stamp.thump { animation: stamp-press 420ms linear; }
+@keyframes stamp-press {
+  0% { transform: rotate(-7deg); }
+  26% { transform: translateY(-12px) rotate(-10deg) scale(1.2); animation-timing-function: cubic-bezier(0.7, 0, 1, 0.6); }
+  42% { transform: translateY(1px) rotate(-7deg) scale(0.95); }
+  60% { transform: translateY(1px) rotate(-7deg) scale(0.96); animation-timing-function: cubic-bezier(0.3, 0, 0.3, 1); }
+  84% { transform: translateY(-2px) rotate(-6.6deg) scale(1.02); }
+  100% { transform: rotate(-7deg); }
+}

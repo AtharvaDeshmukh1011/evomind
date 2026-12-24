@@ -26,3 +26,14 @@
 [data-view-panel="quality"] #qualitySays b { font-weight: 600; }
 [data-view-panel="quality"] .seed-note { color: var(--soft); font-size: 13px; line-height: 19px; }
 [data-view-panel="quality"] #qualityPast { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 96px; }
+[data-view-panel="quality"] #qualityPast > * { grid-column: 1 / -1; min-width: 0; }
+[data-view-panel="quality"] #qualityPast > .quality-words { grid-column: 1; margin-top: 72px; }
+[data-view-panel="quality"] #qualityPast > .quality-bars { grid-column: 2; align-self: center; width: 100%; max-width: none; margin-top: 72px; }
+[data-view-panel="quality"] #qualityHeadline { margin: 0 0 14px; font-size: 17px; line-height: 26px; }
+[data-view-panel="quality"] .quality-gap { margin: 0 0 14px; color: var(--soft); }
+[data-view-panel="quality"] .bar-row .track { height: 6px; border-radius: 3px; background: none; }
+[data-view-panel="quality"] .quality-bars .bar-row .track i { background: var(--ink); }
+[data-view-panel="quality"] .quality-bars .bar-row:first-child .track i { background: var(--red); }
+[data-view-panel="quality"] .quality-bars .bar-row .track i.soft { background: var(--soft); opacity: 0.55; }
+[data-view-panel="quality"] .table-wrap { margin-top: 40px; }
+[data-view-panel="quality"] th, [data-view-panel="quality"] td { border-bottom-color: var(--hair); }

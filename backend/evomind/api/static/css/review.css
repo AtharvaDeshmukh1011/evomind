@@ -1,0 +1,37 @@
+[data-view-panel="review"] { interpolate-size: allow-keywords; }
+[data-view-panel="review"] .section + .section, [data-view-panel="review"] #reviewResults > .section { margin-top: 72px; }
+[data-view-panel="review"] #reviewResults:empty + .section { margin-top: 96px; }
+[data-view-panel="review"] #reviewResults + .section { margin-top: 112px; }
+[data-view-panel="review"] .review-top + .review-stage { margin-top: 44px; }
+[data-view-panel="review"] .review-top { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0 64px; align-items: start; }
+[data-view-panel="review"] .review-top .section-head { margin: 0; }
+[data-view-panel="review"] .section-head .meta { margin-top: 10px; font-size: 15px; line-height: 1.55; }
+[data-view-panel="review"] .section-head .meta + .meta { margin-top: 8px; }
+
+[data-view-panel="review"] .review-setup { display: block; }
+[data-view-panel="review"] .review-side .field { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 0; align-items: center; border-bottom: 1px solid var(--hair); transition: border-color 200ms var(--ease); }
+[data-view-panel="review"] .review-side .field:focus-within { border-color: var(--ink); }
+[data-view-panel="review"] .review-side .field label { color: var(--soft); font-weight: 400; }
+[data-view-panel="review"] .review-side .field .input, [data-view-panel="review"] .review-setup #reviewRouting { width: 100%; height: 40px; padding: 0; border: 0; border-radius: 0; background-color: transparent; color: var(--ink); box-shadow: none; font: 500 15px/1.4 var(--font); }
+[data-view-panel="review"] .review-side .input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+[data-view-panel="review"] .review-side .input option { background: var(--ground); color: var(--ink); }
+[data-view-panel="review"] .review-side .input:disabled { color: var(--soft); opacity: 1; }
+[data-view-panel="review"] .review-setup .btn { margin-top: 14px; }
+[data-view-panel="review"] .review-routing-note { margin: 10px 0 0; font-size: 13px; line-height: 1.5; }
+[data-view-panel="review"] .review-plan { align-items: flex-end; gap: 32px; margin-top: 14px; padding: 0; border: 0; border-radius: 0; }
+[data-view-panel="review"] .review-plan span { max-width: 56ch; }
+[data-view-panel="review"] .status-text { margin: 14px 0 0; color: var(--ink); line-height: 1.55; }
+[data-view-panel="review"] #reviewForm[hidden] ~ .status-text { margin-top: 36px; color: var(--soft); }
+
+[data-view-panel="review"] .btn, [data-view-panel="review"] .btn.small { height: 36px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--hair); text-underline-offset: 7px; transition: color 180ms var(--ease), text-decoration-color 180ms var(--ease); }
+[data-view-panel="review"] .btn:hover:not(:disabled) { background: none; text-decoration-color: var(--ink); }
+[data-view-panel="review"] .btn.primary { font-size: 17px; font-weight: 600; text-decoration-thickness: 2px; text-decoration-color: var(--ink); }
+[data-view-panel="review"] .btn:disabled { color: var(--soft); opacity: 0.7; }
+
+[data-view-panel="review"] .steps { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-height: 376px; margin: 0; border: 0; border-radius: 0; }
+[data-view-panel="review"] .steps li { min-height: 0; padding: 8px 0; gap: 16px; border: 0; font-size: 15px; overflow-wrap: anywhere; animation: review-step 420ms var(--ease) both; }
+[data-view-panel="review"] .steps li.active { font-size: 24px; line-height: 1.35; font-weight: 500; color: var(--ink); }
+[data-view-panel="review"] .steps .state { text-align: center; }
+[data-view-panel="review"] .steps .spinner { width: 14px; height: 14px; border: 0; background: var(--ink); animation: review-fall 900ms cubic-bezier(0.5, 0, 0.9, 0.6) infinite; }
+@keyframes review-step { from { opacity: 0; transform: translateY(-14px); } }
+@keyframes review-fall { 0% { transform: translateY(-14px) scale(0); } 25% { transform: translateY(-14px) scale(1); } 70% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }

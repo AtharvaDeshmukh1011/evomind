@@ -138,7 +138,59 @@ roBtn.addEventListener('click', () => {
   });
 });
 
+function rollingChart(data) {
+  const folds = data.folds || [];
+  const models = [...new Set(folds.flatMap(f => f.evaluation.map(r => r.model_name)))];
+  const main = lastData && models.includes(lastData.best_model) ? lastData.best_model : models[0];
+  const points = [];
+  folds.forEach((f, i) => {
+    const row = f.evaluation.filter(r => Number.isFinite(r.roc_auc)).sort((a, b) => b.roc_auc - a.roc_auc);
+    row.forEach((r, j) => points.push({ fold: i, time: new Date(f.test_cutoff).getTime(), name: r.model_name, value: r.roc_auc, under: j > 0 }));
+  });
+  if (!points.length) return '<p class="muted">No ROC-AUC could be measured in any period, so there is nothing to plot.</p>';
+  const times = folds.map(f => new Date(f.test_cutoff).getTime());
+  const t0 = Math.min(...times), t1 = Math.max(...times);
+  const low = Math.min(0.5, Math.floor(Math.min(...points.map(p => p.value)) * 10) / 10);
+  const x = (t) => (t1 > t0 ? 14 + ((t - t0) / (t1 - t0)) * 68 : 48);
+  const y = (v) => ((1 - v) / (1 - low)) * 100;
+  const rule = (v, text) => `<span class="fold-rule${v === 0.5 ? ' guess' : ''}" style="top:${y(v)}%"><i>${text}</i></span>`;
+  const lines = models.map(m => {
+    const own = points.filter(p => p.name === m).sort((a, b) => a.time - b.time);
+    return own.slice(1).map((p, i) => (p.fold - own[i].fold === 1
+      ? `<line class="${m === main ? 'main' : ''}" x1="${x(own[i].time)}" y1="${y(own[i].value)}" x2="${x(p.time)}" y2="${y(p.value)}"/>` : '')).join('');
+  }).join('');
+  const still = EvoMotion.reduce || EvoMotion.paused;
+  return `<figure class="folds${still ? '' : ' rise'}">
+    <figcaption><b>ROC-AUC in each later period</b><span class="fold-key"><i class="dot main"></i>${escapeHtml(modelName(main))}</span>${models.filter(m => m !== main).map(m => `<span class="fold-key"><i class="dot"></i>${escapeHtml(modelName(m))}</span>`).join('')}</figcaption>
+    <div class="fold-plot" aria-hidden="true">
+      ${rule(1, '1.0, perfect')}${rule(0.5, '0.5, guessing')}${low < 0.5 ? rule(low, low.toFixed(1)) : ''}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>
+      ${points.map(p => `<span class="fold-point${p.name === main ? ' main' : ''}${p.under ? ' under' : ''}" style="left:${x(p.time)}%;top:${y(p.value)}%;--i:${p.fold}"><b class="num">${p.value.toFixed(3)}</b></span>`).join('')}
+    </div>
+    <div class="fold-dates" aria-hidden="true">${folds.map((f, i) => `<span class="num" style="left:${x(times[i])}%">tested from ${fmtDate(f.test_cutoff)}</span>`).join('')}</div>
+    ${folds.length < 2 ? '<p class="muted">Only one period had enough labelled files, so this cannot show a change over time.</p>' : ''}
+  </figure>`;
+}
 
+function renderRollingOrigin(data) {
+  const spread = (mean, std) => (Number.isFinite(std) ? `${modelFixed(mean)} ± ${std.toFixed(3)}` : modelFixed(mean));
+  const summary = Object.entries(data.summary).map(([model, s]) => `<tr>
+      <td>${escapeHtml(modelName(model))}</td>
+      <td class="n">${spread(s.f1_mean, s.f1_std)}</td>
+      <td class="n">${spread(s.roc_auc_mean, s.roc_auc_std)}</td>
+    </tr>`).join('');
+  const folds = data.folds.map(f => f.evaluation.map((r, j) => `<tr>
+      <td>${j === 0 ? `${fmtDate(f.train_cutoff)} → ${fmtDate(f.test_cutoff)}<span class="hint">${f.train_files} train, ${f.test_files} test files</span>` : ''}</td>
+      <td>${escapeHtml(modelName(r.model_name))}</td>
+      <td class="n">${modelFixed(r.f1)}</td>
+      <td class="n">${modelFixed(r.roc_auc)}</td>
+    </tr>`).join('')).join('');
+  roResults.innerHTML = `${rollingChart(data)}
+    <div class="fold-tables">
+      <div class="table-wrap"><table><thead><tr><th>Model</th><th class="n">F1, mean ± sd</th><th class="n">ROC-AUC, mean ± sd</th></tr></thead><tbody>${summary}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Train → test cutoff</th><th>Model</th><th class="n">F1</th><th class="n">ROC-AUC</th></tr></thead><tbody>${folds}</tbody></table></div>
+    </div>`;
+}
 
 (() => {
   const M = window.EvoMotion;

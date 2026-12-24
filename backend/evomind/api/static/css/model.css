@@ -44,3 +44,19 @@
 [data-view-panel="model"] .section { margin-top: 80px; }
 [data-view-panel="model"] .section-head { align-items: flex-start; margin-bottom: 20px; }
 [data-view-panel="model"] th, [data-view-panel="model"] td { border-color: var(--hair); }
+[data-view-panel="model"] tbody tr:hover td { background: none; box-shadow: none; }
+[data-view-panel="model"] .chosen { margin-left: 10px; color: var(--soft); }
+[data-view-panel="model"] .explain { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; text-decoration: underline dotted color-mix(in srgb, currentColor 55%, transparent); text-underline-offset: 5px; cursor: help; }
+[data-view-panel="model"] .explain:hover { color: var(--ink); }
+
+#featureImportance .bar-row { grid-template-columns: 220px minmax(0, 1fr) 56px; min-height: 38px; }
+#featureImportance .track { background: none; border-radius: 0; overflow: visible; }
+#featureImportance .track i { border-radius: 4px; background: var(--ink); transition: transform 900ms var(--ease); transition-delay: calc(var(--i) * 55ms); }
+#featureImportance.waiting .track i { transform: scaleX(0); transition: none; }
+
+#rollingOriginBtn { flex: none; border-color: var(--hair); background: none; }
+#rollingOriginBtn:hover:not(:disabled) { border-color: var(--ink); }
+#rollingOriginProgress { margin: 0; }
+[data-view-panel="model"] .spinner { border-color: var(--hair); border-top-color: var(--ink); }
+#rollingOriginResults .hint { display: block; color: var(--soft); }
+.folds { margin: 12px 0 0; }

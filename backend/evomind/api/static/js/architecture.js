@@ -374,6 +374,14 @@ const archParts = (() => {
   return { table, loom, rings };
 })();
 
+function applyCouplingView() {
+  let rows = coupledFilesData;
+  if (couplingFilter) rows = rows.filter(f => matches(f.file_path, couplingFilter));
+  rows = sortRows(rows, couplingSort.key, couplingSort.dir);
+  document.getElementById('couplingRowCount').textContent =
+    coupledFilesData.length ? (couplingFilter ? `${rows.length} of ${coupledFilesData.length} files` : plural(coupledFilesData.length, 'file')) : '';
+  archParts.table.show(rows);
+}
 
 
 document.getElementById('couplingSearch').addEventListener('input', (e) => {

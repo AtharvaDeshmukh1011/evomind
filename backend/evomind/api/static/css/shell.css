@@ -24,3 +24,14 @@ body:not(.locked) { font-size: 15px; line-height: 1.5; }
 .main { display: block; padding: 0; }
 .sheet, :root[data-theme="light"] .sheet { max-width: calc(var(--page) + 2 * var(--gutter)); margin: 0 auto; padding: 14px var(--gutter) 120px; border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .sheet:focus { outline: none; }
+.sheet.loading > * { visibility: hidden; }
+.sheet .kpis { background: none; }
+
+.title-row { align-items: flex-start; gap: 48px; margin-bottom: 28px; }
+.title-main { flex: 1 1 0; min-width: 0; }
+.title-row h1 { font: 400 clamp(36px, 4.1vw, 58px)/1.05 "Permanent Marker", cursive; letter-spacing: 0; }
+.title-row .sub { margin-top: 14px; color: var(--soft); font-size: 16px; line-height: 24px; text-wrap: pretty; }
+.title-aside { flex: 0 1 470px; min-width: 0; margin-left: auto; }
+.title-aside:empty, .scanning .title-aside, .scanning .title-meta { display: none; }
+.title-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 4px; color: var(--soft); font-size: 14px; line-height: 28px; }
+.title-meta .stamp { font-size: 14px; }

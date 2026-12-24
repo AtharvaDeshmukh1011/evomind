@@ -24,3 +24,13 @@
 [data-view-panel="architecture"] .section { margin-top: 88px; }
 #archStage[hidden] + .section { margin-top: 0; }
 [data-view-panel="architecture"] .section-head { margin-bottom: 20px; }
+[data-view-panel="architecture"] .filters .input { height: 40px; padding: 0 2px; border: 0; border-bottom: 1px solid var(--control); border-radius: 0; background: none; box-shadow: none; }
+[data-view-panel="architecture"] .filters .input:focus-visible { border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
+#couplingTable { border-collapse: separate; border-spacing: 0; }
+#couplingTable th, #couplingTable td { border-bottom: 1px solid var(--hair); }
+#couplingTable tbody tr:last-child td { border-bottom: 0; }
+#couplingTable td { padding-top: 9px; padding-bottom: 9px; vertical-align: middle; }
+#couplingTable .score { vertical-align: middle; }
+#couplingTable .meter { height: 3px; border-radius: 0; background: var(--hair); }
+#couplingTable .meter i { border-radius: 0; background: var(--ink); }
+

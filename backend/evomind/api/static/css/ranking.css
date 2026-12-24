@@ -30,3 +30,24 @@
 
 .rk-detail { position: absolute; left: 0; right: 0; top: var(--rk-lift, 0); display: grid; grid-template-columns: 40.75% minmax(0, 1fr); visibility: hidden; transition: opacity 260ms var(--ease), visibility 0s 260ms; }
 .rk-open .rk-detail { opacity: 1; visibility: visible; transition: opacity 400ms var(--ease); }
+.rk-open .rk-rows { visibility: hidden; }
+.rk-left { min-width: 0; padding-right: 32px; }
+.rk-back, .rk-ask { min-height: 44px; padding: 0; border: 0; background: none; color: var(--soft); font: 400 15px/1.4 var(--font); cursor: pointer; }
+.rk-back:hover { color: var(--ink); }
+.rk-ask { margin-top: 12px; color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.rk-ask:hover { text-decoration-thickness: 2px; }
+.rk-name { margin: 8px 0 0; font: 500 23px/1.35 var(--mono); overflow-wrap: anywhere; }
+.rk-big { margin: 22px 0 0 -0.055em; color: var(--ink); font-size: clamp(120px, 17.4vw, 250px); font-weight: 500; line-height: 0.92; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
+.rk-big.rk-hot { color: var(--red); }
+.rk-about { max-width: 34ch; margin-top: 18px; color: var(--soft); font-size: 16px; }
+.rk-right { min-width: 0; padding-top: 52px; }
+.rk-whys { margin: 0; padding: 0; list-style: none; }
+.rk-whys li + li { margin-top: 64px; }
+.rk-whys p { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+.rk-whys b { font-size: 20px; font-weight: 500; }
+.rk-whys span, .rk-hint { color: var(--soft); }
+.rk-scale { height: 100px; margin-top: 12px; }
+.rk-whys li + li .rk-scale { height: 58px; }
+.rk-hint { margin-top: 36px; font-size: 13px; }
+
+#titleAside { display: none; }

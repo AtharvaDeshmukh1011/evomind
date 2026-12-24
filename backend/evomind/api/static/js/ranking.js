@@ -586,6 +586,51 @@
     return `lower than ${Math.floor((1 - above) * 100 + 1e-6)}% of files`;
   }
 
+  function open(r) {
+    if (scene !== 'rank' || !r) return;
+    stopPlay();
+    hover = null;
+    now = T1;
+    knob();
+    layout();
+    countAt = 0;
+    current = r;
+    returnY = scrollY;
+    const reasons = r.t.reasons || [], n = reasons.length;
+    nameEl.innerHTML = pathHtml(r.f.path);
+    nameEl.title = r.f.path;
+    bigEl.lastElementChild.textContent = `Risk ${r.f.risk.toFixed(2)}`;
+    bigEl.classList.toggle('rk-hot', r.f.risk >= HOT);
+    aboutEl.textContent = `Chance that this file needs a bug fix in the next ${span(data.horizon_days)}. ` +
+      (n > 1 ? `These ${n === 2 ? 'two' : n === 3 ? 'three' : n} things raise it the most.` : n ? 'This raises it the most.' : 'No single measurement raises it much.');
+    whysEl.innerHTML = reasons.map((x) => `<li><p><b>${escapeHtml(reasonText(x))}</b> <span>${standing(x)}</span></p><div class="rk-scale"></div></li>`).join('');
+    hintEl.hidden = !n;
+    detailAt = performance.now();
+    const t = detailAt, big = bigEl.firstElementChild;
+    scene = 'detail';
+    stage.classList.add('rk-open');
+    readScales();
+    go('detail', still() ? null : (f) => (f === r.f ? 0 : 60 + f.i * Math.min(4, 360 / files.length)));
+    measure();
+    if (still()) big.textContent = r.f.risk.toFixed(2);
+    else (function step(at) {
+      if (current !== r) return;
+      const k = M.progress(at, t, 900);
+      setText(big, (r.f.risk * M.outQuart(k)).toFixed(2));
+      if (k < 1) requestAnimationFrame(step);
+    })(t);
+    if (returnY > 40) scrollTo({ top: 0, behavior: 'instant' });
+    backEl.focus({ preventScroll: true });
+  }
+  function back() {
+    if (scene !== 'detail') return;
+    const r = current;
+    toRank(false);
+    r.el.classList.add('rk-on');
+    if (returnY > 40) scrollTo({ top: returnY, behavior: 'instant' });
+    r.el.focus({ preventScroll: true });
+    if (hover) { hover = null; dirty = true; }
+  }
   backEl.addEventListener('click', back);
   askEl.addEventListener('click', () => { if (current) openRecommendation(current.f.raw); });
   document.addEventListener('keydown', (e) => {

@@ -1,0 +1,26 @@
+[data-view-panel="architecture"] .dir { color: var(--soft); }
+[data-view-panel="architecture"] .base { color: var(--ink); }
+[data-view-panel="architecture"].arrive tbody tr, [data-view-panel="architecture"].arrive .cycle-card, [data-view-panel="architecture"].arrive .meter i { animation: none; }
+
+#archStage { --name: 440px; }
+.loom-ends { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--soft); font-size: 14px; }
+.loom { position: relative; min-height: 224px; display: grid; align-items: center; justify-content: center; grid-template-columns: min(var(--name), 100%); }
+.loom canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.loom-files { position: relative; min-width: 0; }
+.loom-files button { display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px; align-items: center; gap: 12px; width: 100%; height: 32px; padding: 0 12px; border: 0; background: none; cursor: pointer; transition: opacity 180ms ease; }
+.loom-files .num { color: var(--ink); font-size: 14px; text-align: right; }
+.loom-files .num:first-child { text-align: left; }
+.loom-files .name { display: flex; justify-content: center; min-width: 0; font: 400 13px/32px var(--mono); white-space: nowrap; }
+.loom-files .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+.loom-files .base { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.loom-files.picking button:not(.on) { opacity: 0.38; }
+.loom-files button:focus-visible { outline-offset: -3px; }
+.play .loom-files li { animation: loom-name 420ms var(--ease) both; animation-delay: calc(var(--i) * 32ms); }
+@keyframes loom-name { from { opacity: 0; } }
+.loom-say { min-height: 24px; margin-top: 16px; text-align: center; overflow-wrap: anywhere; }
+.loom-say .mono { font-size: 14px; }
+.loom-note { max-width: 78ch; margin: 4px auto 0; color: var(--soft); font-size: 13px; text-align: center; text-wrap: balance; }
+
+[data-view-panel="architecture"] .section { margin-top: 88px; }
+#archStage[hidden] + .section { margin-top: 0; }
+[data-view-panel="architecture"] .section-head { margin-bottom: 20px; }

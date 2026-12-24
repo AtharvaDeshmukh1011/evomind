@@ -65,9 +65,126 @@
     red = shades[SHADES];
   }
 
+  function groupKeys(paths) {
+    const parts = paths.map((p) => p.split('/'));
+    const tally = (keys) => keys.reduce((m, k) => m.set(k, (m.get(k) || 0) + 1), new Map());
+    let keys = parts.map((p) => (p.length > 1 ? p[0] : ''));
+    for (let depth = 1; depth < 4; depth++) {
+      const big = [...tally(keys)].find(([k, n]) => k && n > paths.length * 0.6);
+      if (!big || (depth === 1 && tally(keys).size > 2 && big[1] < paths.length * 0.8)) break;
+      const next = keys.map((k, i) => (k === big[0] && parts[i].length > depth + 1 ? parts[i].slice(0, depth + 1).join('/') : k));
+      if (tally(next).size === tally(keys).size && next.every((k, i) => k === keys[i])) break;
+      keys = next;
+    }
+    const kept = new Set([...tally(keys)].sort((a, b) => b[1] - a[1]).slice(0, tally(keys).size > 7 ? 6 : 7).map((x) => x[0]));
+    return keys.map((k) => (kept.has(k) ? k : null));
+  }
 
+  function packGroup(list) {
+    const gap = 0.045 * list[0].unit + 0.6;
+    const placed = [];
+    const pairs = [];
+    const free = (x, y, r) => {
+      for (let i = placed.length - 1; i >= 0; i--) {
+        const b = placed[i], dx = x - b.lx, dy = y - b.ly, d = r + b.unit + gap;
+        if (dx * dx + dy * dy < d * d - 0.001) return false;
+      }
+      return true;
+    };
+    for (const f of list) {
+      const r = f.unit;
+      if (!placed.length) { f.lx = 0; f.ly = 0; }
+      else if (placed.length === 1) {
+        const d = placed[0].unit + r + gap;
+        f.lx = Math.cos(0.7) * d;
+        f.ly = Math.sin(0.7) * d;
+      } else {
+        let best = Infinity;
+        for (let n = pairs.length - 1; n >= 0; n--) {
+          const { a, b, d, ux, uy } = pairs[n];
+          const ra = a.unit + r + gap, rb = b.unit + r + gap;
+          if (d > ra + rb) continue;
+          const along = (ra * ra - rb * rb + d * d) / (2 * d);
+          const side = Math.sqrt(Math.max(0, ra * ra - along * along));
+          for (const s of [side, -side]) {
+            const x = a.lx + ux * along - uy * s, y = a.ly + uy * along + ux * s, score = x * x + y * y;
+            if (score < best && free(x, y, r)) { best = score; f.lx = x; f.ly = y; }
+          }
+        }
+      }
+      for (const b of placed) {
+        const dx = f.lx - b.lx, dy = f.ly - b.ly, d = Math.hypot(dx, dy);
+        if (d < f.unit + b.unit + 2 * (r + gap)) pairs.push({ a: b, b: f, d, ux: dx / d, uy: dy / d });
+      }
+      placed.push(f);
+    }
+    const box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    for (const f of list) {
+      box.x0 = Math.min(box.x0, f.lx - f.unit); box.x1 = Math.max(box.x1, f.lx + f.unit);
+      box.y0 = Math.min(box.y0, f.ly - f.unit); box.y1 = Math.max(box.y1, f.ly + f.unit);
+    }
+    return box;
+  }
 
+  function pack() {
+    const most = Math.sqrt(Math.max(1, ...files.map((f) => f.loc)));
+    files.forEach((f) => { f.unit = 100 * Math.max(0.07, Math.sqrt(f.loc) / most); });
+    const keys = groupKeys(files.map((f) => f.path));
+    const map = new Map();
+    files.forEach((f, i) => { if (!map.has(keys[i])) map.set(keys[i], []); map.get(keys[i]).push(f); });
+    groups = [...map].map(([key, list]) => {
+      list.sort((a, b) => b.unit - a.unit);
+      const box = packGroup(list);
+      const label = key === null ? 'other folders' : key === '' ? 'top level' : key + '/';
+      return { list, box, w: box.x1 - box.x0, h: box.y1 - box.y0, label };
+    }).sort((a, b) => b.w * b.h - a.w * a.h);
+    foldersEl.innerHTML = groups.map((g) => `<span><b>${escapeHtml(g.label)}</b> ${plural(g.list.length, 'file')}</span>`).join('');
+    groups.forEach((g, i) => { g.el = foldersEl.children[i]; });
+  }
 
+  function placeField() {
+    if (!groups.length || !W) return;
+    const GX = compact ? 18 : 44, GY = compact ? 14 : 20, LABEL = 28, FH = fieldH - 78;
+    const brief = compact || groups.length > 4;
+    groups.forEach((g) => {
+      g.el.lastChild.nodeValue = brief ? ` ${g.list.length}` : ` ${plural(g.list.length, 'file')}`;
+      g.min = g.label.length * 7.9 + String(g.list.length).length * 8 + (brief ? 8 : 34);
+    });
+    const cell = (g, scale) => Math.max(g.w * scale, g.min);
+    const across = (l, scale) => l.items.reduce((s, g) => s + cell(g, scale), GX * (l.items.length - 1));
+    let best = null;
+    for (let count = 1; count <= Math.min(5, groups.length); count++) {
+      const lines = Array.from({ length: count }, () => ({ items: [], w: 0, h: 0 }));
+      for (const g of groups) {
+        const line = lines.reduce((a, b) => (b.w < a.w ? b : a));
+        line.items.push(g);
+        line.w += g.w;
+        line.h = Math.max(line.h, g.h);
+      }
+      let scale = Math.min((FH - count * LABEL - GY * (count - 1)) / lines.reduce((s, l) => s + l.h, 0), (compact ? 64 : 112) / 100);
+      for (let z = 0; z < 60 && lines.some((l) => across(l, scale) > W); z++) scale *= 0.95;
+      if (!best || scale > best.scale) best = { lines, scale };
+    }
+    const { lines, scale } = best;
+    const total = lines.reduce((s, l) => s + l.h * scale + LABEL, 0) + GY * (lines.length - 1);
+    let y = Math.max(0, (FH - total) / 2);
+    for (const line of lines) {
+      const order = line.items.filter((_, i) => i % 2).reverse().concat(line.items.filter((_, i) => i % 2 === 0));
+      let x = (W - across(line, scale)) / 2;
+      for (const g of order) {
+        const wide = cell(g, scale), left = x + (wide - g.w * scale) / 2, top = y + (line.h - g.h) * scale / 2;
+        for (const f of g.list) {
+          f.fx = left + (f.lx - g.box.x0) * scale;
+          f.fy = top + (f.ly - g.box.y0) * scale;
+          f.fr = Math.max(1.5, f.unit * scale);
+        }
+        const mid = x + wide / 2;
+        g.el.style.transform = `translate(${mid.toFixed(1)}px,${(top + g.h * scale + 6).toFixed(1)}px) translateX(-50%)`;
+        x += wide + GX;
+      }
+      y += line.h * scale + LABEL + GY;
+    }
+  }
 
   function build(d) {
     stopIntro();

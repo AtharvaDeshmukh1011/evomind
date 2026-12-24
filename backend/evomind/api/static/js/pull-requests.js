@@ -411,11 +411,18 @@ const prResult = document.getElementById('prResult');
     }
   }
 
+  function sizeInput() { input.style.setProperty('--digits', Math.max(4, input.value.length)); }
 
   button.addEventListener('click', check);
   input.addEventListener('input', sizeInput);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !button.disabled) check(); });
 
+  function setHover(i) {
+    if (i === hover) return;
+    hover = i;
+    prResult.querySelectorAll('[data-mark]').forEach((el) => el.classList.toggle('on', Number(el.dataset.mark) === i));
+    loop.wake();
+  }
   canvas.addEventListener('pointermove', (e) => {
     const x = e.clientX - canvas.getBoundingClientRect().left;
     let best = -1, near = Math.max(8, Math.min(geo.slot / 2, 60));

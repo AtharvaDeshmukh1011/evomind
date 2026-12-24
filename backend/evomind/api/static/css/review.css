@@ -78,3 +78,23 @@
 [data-view-panel="review"] .finding dt { color: var(--soft); }
 [data-view-panel="review"] .finding dd { margin: 2px 0 0; }
 [data-view-panel="review"] .finding dd + dt { margin-top: 14px; }
+
+[data-view-panel="review"] .code { padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); font-size: 13px; line-height: 22px; font-variant-ligatures: none; }
+[data-view-panel="review"] .code .ln { width: max-content; min-width: 100%; padding: 0 12px 0 0; background: none; }
+[data-view-panel="review"] .code .ln i { width: 52px; padding-left: 12px; color: var(--soft); }
+[data-view-panel="review"] .code .ln.hit { font-weight: 700; box-shadow: inset 3px 0 0 var(--red); }
+[data-view-panel="review"] .code .ln.hit i { color: var(--red); }
+[data-view-panel="review"] .fix-area:not(:empty) { margin-top: 28px; }
+[data-view-panel="review"] .fix-area > p { max-width: 68ch; }
+[data-view-panel="review"] .diff { margin-top: 18px; color: var(--soft); }
+[data-view-panel="review"] .diff .ln { padding-left: 12px; }
+[data-view-panel="review"] .diff .ln.add { color: var(--ink); font-weight: 500; }
+[data-view-panel="review"] .gone { position: relative; }
+[data-view-panel="review"] .gone::after { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; height: 1.5px; background: var(--red); transform-origin: left; }
+@media screen {
+  [data-view-panel="review"] .diff.armed .gone::after { transform: scaleX(0); }
+  [data-view-panel="review"] .diff.armed .add { opacity: 0; }
+  [data-view-panel="review"] .diff.play .gone::after { animation: review-strike 380ms var(--ease) var(--wait) both; }
+  [data-view-panel="review"] .diff.play .add { animation: review-line 460ms var(--ease) var(--wait) both; }
+}
+@keyframes review-strike { from { transform: scaleX(0); } }

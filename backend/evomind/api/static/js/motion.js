@@ -77,7 +77,20 @@ window.EvoMotion = (() => {
   const css = (c, a = 1) => `rgba(${c.map(Math.round).join(',')},${a})`;
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
+  function onTheme(fn) {
+    new MutationObserver(fn).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
 
+  function count(el, to, digits = 0, suffix = '', duration = 900) {
+    if (reduce || !Number.isFinite(to)) { el.textContent = Number.isFinite(to) ? to.toFixed(digits) + suffix : 'n/a'; return; }
+    const start = performance.now();
+    const step = (now) => {
+      const k = progress(now, start, duration);
+      el.textContent = (to * outCubic(k)).toFixed(digits) + suffix;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
 
   return { reduce, clamp, outCubic, outQuart, inOut, progress, spring, loop, canvas, colors, css, mix, rgb, onTheme, count, setPaused, get paused() { return paused; } };
 })();

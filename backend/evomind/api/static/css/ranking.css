@@ -51,3 +51,25 @@
 .rk-hint { margin-top: 36px; font-size: 13px; }
 
 #titleAside { display: none; }
+.sheet:has(#results:not([hidden]) > [data-view-panel="risk"]:not([hidden])) #titleAside:not(.rk-none) { display: block; opacity: 0; visibility: hidden; transition: opacity 400ms var(--ease), visibility 0s 400ms; }
+.sheet:has(#results:not([hidden]) > [data-view-panel="risk"]:not([hidden])) #titleAside.rk-ready:not(.rk-none) { opacity: 1; visibility: visible; transition: opacity 400ms var(--ease) 200ms; }
+.title-row { transition: opacity 300ms var(--ease), visibility 0s; }
+.sheet:has(#results:not([hidden]) > [data-view-panel="risk"]:not([hidden]) .rk-open) .title-row { opacity: 0; visibility: hidden; transition: opacity 200ms var(--ease), visibility 0s 200ms; }
+.rk-time { display: flex; align-items: flex-start; gap: 12px; }
+.rk-play { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: -8px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+.rk-play svg { width: 28px; height: 28px; }
+.rk-track { position: relative; flex: 1; height: 44px; margin: 0 9px 14px; cursor: grab; touch-action: none; }
+.rk-track:focus-visible { outline: none; }
+.rk-track:focus-visible .rk-knob { outline: 2px solid var(--ink); outline-offset: 4px; }
+.rk-track:active { cursor: grabbing; }
+.rk-line { position: absolute; left: 0; right: 0; top: 21px; height: 2px; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.rk-marks i { position: absolute; top: 18px; width: 2px; height: 8px; margin-left: -1px; background: color-mix(in srgb, var(--ink) 45%, transparent); }
+.rk-marks span { position: absolute; top: 36px; color: var(--soft); font-size: 13px; line-height: 18px; white-space: nowrap; transform: translateX(-50%); user-select: none; }
+.rk-marks .rk-last { transform: translateX(-100%) translateX(9px); }
+.rk-knob { position: absolute; left: -9px; top: 13px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); }
+.rk-note { padding-left: 57px; color: var(--soft); font-size: 13px; line-height: 20px; }
+
+@media (max-width: 860px) {
+  .rk-track { margin-right: 20px; }
+  .rk-note { min-height: 40px; padding-left: 0; }
+}

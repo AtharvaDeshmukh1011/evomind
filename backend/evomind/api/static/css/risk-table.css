@@ -104,3 +104,41 @@
 @keyframes rec-in { from { opacity: 0; transform: scale(0.965); } }
 @keyframes rec-out { to { opacity: 0; } }
 
+@media (max-width: 1100px) {
+  #riskTable th:nth-child(3) { width: 90px; }
+  #riskTable th:nth-child(4) { width: 170px; }
+  #riskTable th:nth-child(5) { width: 170px; }
+}
+@media (max-width: 860px) {
+  #kpis { margin: 48px 0; font-size: 18px; }
+  #riskTable .path { font-size: 14px; }
+  #kpis .fact { display: block; margin: 0 0 10px; }
+  #riskSearch { font-size: 16px; }
+  #riskTable, #riskTable thead, #riskTable tbody { display: block; }
+  #riskTable thead tr { display: flex; gap: 28px; padding: 0; border-bottom: 1px solid var(--hair); }
+  #riskTable thead th { display: none; width: auto; height: 44px; padding: 0; border: 0; }
+  #riskTable thead th[data-sort] { display: block; }
+  #riskTable th .sort { height: 44px; }
+  #riskTable th.n .sort { flex-direction: row; }
+  #riskTable tbody tr { display: grid; grid-template-columns: 32px minmax(0, 1fr) 158px; grid-template-areas: "rank file file" ". score trend" ". band ask"; gap: 10px 20px; padding: 20px 0 10px; border-bottom: 1px solid var(--hair); column-gap: 0; }
+  #riskTable tbody tr:last-child { border-bottom: 0; }
+  #riskTable tbody td { padding: 0; border: 0; }
+  #riskTable td.rank { grid-area: rank; }
+  #riskTable td.file { grid-area: file; }
+  #riskTable td.band { grid-area: band; line-height: 40px; }
+  #riskTable td.score-cell { grid-area: score; }
+  #riskTable td.trend-cell { grid-area: trend; padding-left: 20px; }
+  #riskTable td.ask { grid-area: ask; }
+  #riskTable td.empty-cell { grid-column: 1 / -1; padding: 32px 0; }
+  #riskTable .ai-btn { height: 40px; padding-left: 20px; }
+  #riskTable .why { gap: 0 16px; padding: 6px 0; }
+  #riskTable .why[aria-expanded="true"] .reason { grid-template-columns: minmax(0, 1fr) 76px 84px; column-gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #recModal, #recModal .dialog { animation: none !important; }
+  #riskTable tr.seen :is(polyline, circle, .meter i) { transition: none; }
+}
+@media (hover: hover) and (min-width: 861px) {
+  #riskTable .why[aria-expanded="false"] .toggle { opacity: 0; transition: opacity 200ms ease; }
+  #riskTable tr:hover .why[aria-expanded] .toggle, #riskTable .why[aria-expanded]:focus-visible .toggle { opacity: 1; }
+}

@@ -383,6 +383,13 @@ function applyCouplingView() {
   archParts.table.show(rows);
 }
 
+function renderCycles(cyclicGroups) {
+  const edges = document.getElementById('depEdgeCount');
+  if (Number(edges.textContent) > 999) edges.textContent = Number(edges.textContent).toLocaleString('en-US');
+  const groups = [...(cyclicGroups || [])].sort((a, b) => b.length - a.length);
+  archParts.rings.render(groups);
+  archParts.loom.build(coupledFilesData, groups);
+}
 
 document.getElementById('couplingSearch').addEventListener('input', (e) => {
   couplingFilter = e.target.value.trim().toLowerCase();

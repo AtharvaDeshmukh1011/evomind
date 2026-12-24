@@ -15,41 +15,85 @@ let lastData = null;
 let savedOnly = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const arrived = new Set();
+const root = document.documentElement;
+const sheet = document.getElementById('sheet');
+let shownView = null;
+let scanning = false;
+const calm = () => reduceMotion || EvoMotion.paused;
 
+const VIEW_SUB = {
+  risk: (d) => `The files most likely to need a bug fix in the next ${d.horizon_days === 365 ? 'year' : `${d.horizon_days} days`}.`,
+  architecture: () => 'How the files lean on each other, and where they go in circles.',
+  model: () => 'What the model learned from, and how well it guesses.',
+  'pull-requests': () => 'What a pull request touches, scored before you merge it.',
+  review: () => 'An AI reads the riskiest files. A stronger one checks what it finds.',
+  quality: () => 'How often EvoMind is right, measured on real past bugs.',
+};
 const VIEWS = ['risk', 'architecture', 'model', 'pull-requests', 'review', 'quality'];
 function currentView() {
   const v = location.hash.slice(1);
-  return VIEWS.includes(v) ? v : 'risk';
+  if (VIEWS.includes(v)) return v;
+  return v && shownView ? shownView : 'risk';
 }
 function showView() {
   const view = currentView();
+  shownView = view;
   document.querySelectorAll('[data-view-panel]').forEach(el => { el.hidden = el.dataset.viewPanel !== view; });
-  document.getElementById('history').hidden = view === 'quality';
   document.querySelectorAll('.nav-item[data-view]').forEach(a => {
     if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  sidebar.querySelector('nav').style.setProperty('--nav-i', VIEWS.indexOf(view));
-  sidebar.classList.remove('open');
-  if (lastData && !document.body.classList.contains('locked')) { playArrival(view); markTitle(); }
+  moveNavLine();
+  if (lastData && !scanning) document.getElementById('pageSub').textContent = VIEW_SUB[view](lastData);
 }
 
-const titleWrap = document.getElementById('titleWrap');
-function markTitle() {
-  requestAnimationFrame(() => titleWrap.classList.add('drawn'));
+const viewNav = sidebar.querySelector('nav');
+const navLine = viewNav.querySelector('.nav-line');
+const linePos = { x: 0, w: 0 }, lineVel = { x: 0, w: 0 };
+let lineGoal = null, lineMoving = false;
+function paintNavLine() {
+  navLine.style.transform = `translateX(${linePos.x}px) scaleX(${linePos.w})`;
 }
+const lineLoop = EvoMotion.loop(viewNav, (now, dt) => {
+  lineMoving = !!lineGoal && EvoMotion.spring(linePos, lineVel, lineGoal, dt);
+  if (!lineMoving) Object.assign(linePos, lineGoal);
+  paintNavLine();
+  return lineMoving;
+});
+function moveNavLine(snap) {
+  const item = viewNav.querySelector('[aria-current="page"]');
+  if (!item || !viewNav.offsetWidth) return;
+  lineGoal = { x: item.offsetLeft, w: item.offsetWidth };
+  if (snap || calm() || !linePos.w) {
+    Object.assign(linePos, lineGoal);
+    Object.assign(lineVel, { x: 0, w: 0 });
+    lineMoving = false;
+    paintNavLine();
+  } else {
+    lineMoving = true;
+    lineLoop.wake();
+  }
+}
+new ResizeObserver(() => moveNavLine(!lineMoving)).observe(viewNav);
 
 function playArrival(view) {
-  if (reduceMotion || arrived.has(view)) return;
-  arrived.add(view);
+  if (calm()) return;
   const panel = document.querySelector(`[data-view-panel="${view}"]`);
-  const targets = view === 'risk' ? [panel, document.getElementById('history')] : [panel];
-  targets.forEach(el => el.classList.add('arrive'));
-  setTimeout(() => targets.forEach(el => el.classList.remove('arrive')), 2200);
+  panel.classList.add('arrive');
+  setTimeout(() => panel.classList.remove('arrive'), 2200);
   if (view === 'risk') countUpKpis();
 }
 
+function enterView(detail) {
+  if (!lastData || scanning || document.body.classList.contains('locked')) return;
+  const view = shownView;
+  const first = !arrived.has(view);
+  arrived.add(view);
+  if (first) playArrival(view);
+  document.dispatchEvent(new CustomEvent('evo:enter', { detail: { view, first, data: lastData, ...detail } }));
+}
+
 function countUp(el, to, format, duration = 900) {
-  if (reduceMotion || !Number.isFinite(to)) return;
+  if (calm() || !Number.isFinite(to)) return;
   const start = performance.now();
   const step = (now) => {
     const k = Math.min(1, (now - start) / duration);
@@ -66,19 +110,84 @@ function countUpKpis() {
     if (el.firstChild && el.firstChild.nodeType === 3) countUp(el, Number(el.dataset.count), v => v.toFixed(digits) + suffix);
   });
 }
-document.addEventListener('evo:shown', () => {
-  if (lastData) { playArrival(currentView()); markTitle(); }
+document.addEventListener('evo:shown', (e) => {
+  moveNavLine(true);
+  enterView(e.detail || {});
 });
-window.addEventListener('hashchange', () => {
+
+function changeView() {
+  if (currentView() === shownView) return;
   window.scrollTo(0, 0);
   document.dispatchEvent(new CustomEvent('evo:view'));
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(showView);
-  else showView();
+  showView();
+  enterView();
+}
+window.addEventListener('hashchange', () => {
+  closeMenu();
+  if (currentView() === shownView) return;
+  if (!document.startViewTransition || calm()) { changeView(); return; }
+  root.classList.toggle('swap-far', scrollY > 0);
+  const swap = document.startViewTransition(changeView);
+  swap.ready.catch(() => {});
+  swap.finished.catch(() => {}).finally(() => root.classList.remove('swap-far'));
 });
-showView();
 
-document.getElementById('menuToggle').addEventListener('click', () => sidebar.classList.add('open'));
-document.getElementById('menuClose').addEventListener('click', () => sidebar.classList.remove('open'));
+const narrow = matchMedia('(max-width: 860px)');
+const menuToggle = document.getElementById('menuToggle');
+const behindMenu = [document.querySelector('.skip-link'), document.querySelector('.shell-brand'), menuToggle, document.querySelector('.main'), document.getElementById('toTop')];
+function openMenu() {
+  sidebar.classList.add('open');
+  sidebar.setAttribute('role', 'dialog');
+  sidebar.setAttribute('aria-modal', 'true');
+  sidebar.setAttribute('aria-label', 'Menu');
+  root.classList.add('menu-open');
+  menuToggle.setAttribute('aria-expanded', 'true');
+  behindMenu.forEach(el => { el.inert = true; });
+  document.getElementById('menuClose').focus();
+}
+function closeMenu(focusToggle) {
+  if (!sidebar.classList.contains('open')) return;
+  sidebar.classList.remove('open');
+  ['role', 'aria-modal', 'aria-label'].forEach(name => sidebar.removeAttribute(name));
+  root.classList.remove('menu-open');
+  menuToggle.setAttribute('aria-expanded', 'false');
+  behindMenu.forEach(el => { el.inert = false; });
+  if (focusToggle) menuToggle.focus();
+}
+menuToggle.addEventListener('click', openMenu);
+document.getElementById('menuClose').addEventListener('click', () => closeMenu(true));
+viewNav.addEventListener('click', (e) => { if (e.target.closest('a')) closeMenu(true); });
+narrow.addEventListener('change', () => closeMenu());
+
+const scanAgain = document.getElementById('scanAgain');
+const scanOpen = document.getElementById('scanOpen');
+const repoInput = document.getElementById('repo');
+function setScanForm(open, focusInput) {
+  scanAgain.classList.toggle('open', open);
+  scanOpen.setAttribute('aria-expanded', String(open));
+  if (open && focusInput) repoInput.focus({ preventScroll: true });
+}
+scanOpen.addEventListener('click', () => {
+  const open = !scanAgain.classList.contains('open');
+  if (!open) clearError();
+  setScanForm(open, true);
+});
+repoInput.addEventListener('input', () => { if (!statusLine.hidden) clearError(); });
+
+const motionToggle = document.getElementById('motionToggle');
+function syncMotion() {
+  const paused = motionToggle.getAttribute('aria-pressed') === 'true';
+  const label = paused ? 'Play motion' : 'Pause motion';
+  const labelEl = document.getElementById('motionLabel');
+  if (labelEl.textContent !== label) labelEl.textContent = label;
+  if (paused === EvoMotion.paused) return;
+  EvoMotion.setPaused(paused);
+  root.classList.toggle('motion-paused', paused);
+  if (paused) moveNavLine(true);
+}
+new MutationObserver(syncMotion).observe(motionToggle, { attributes: true, attributeFilter: ['aria-pressed'] });
+motionToggle.addEventListener('click', () => setTimeout(syncMotion));
+showView();
 
 const themeLabel = document.getElementById('themeLabel');
 function effectiveTheme() {
@@ -98,10 +207,9 @@ function flipTheme(e) {
     syncThemeLabel();
   };
   const origin = e && e.currentTarget && e.currentTarget.getBoundingClientRect();
-  if (!document.startViewTransition || reduceMotion || !origin) { apply(); return; }
+  if (!document.startViewTransition || calm() || !origin) { apply(); return; }
   const x = origin.left + origin.width / 2, y = origin.top + origin.height / 2;
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  const root = document.documentElement;
   root.classList.add('theme-wipe');
   const wipe = document.startViewTransition(apply);
   wipe.ready.then(() => root.animate(
@@ -125,7 +233,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   setOptions(false);
   closeRecommendation();
-  sidebar.classList.remove('open');
+  hideTip();
+  closeMenu(true);
+  if (scanAgain.contains(document.activeElement) && lastData) {
+    clearError();
+    setScanForm(false);
+    scanOpen.focus();
+  }
 });
 
 function selectAllOnFocus(el) {
@@ -139,6 +253,7 @@ function selectAllOnFocus(el) {
 document.querySelectorAll('[data-repo]').forEach(b => b.addEventListener('click', () => {
   const input = document.getElementById('repo');
   input.value = b.dataset.repo;
+  setScanForm(true);
   input.focus();
 }));
 
@@ -155,8 +270,10 @@ tip.setAttribute('role', 'tooltip');
 document.body.appendChild(tip);
 let tipFor = null;
 function showTip(el) {
+  const text = el.dataset.tip || (narrow.matches ? '' : el.textContent.trim());
+  if (!text) return;
   tipFor = el;
-  tip.textContent = el.dataset.tip;
+  tip.textContent = text;
   tip.classList.add('show');
   const r = el.getBoundingClientRect();
   const t = tip.getBoundingClientRect();
@@ -177,6 +294,7 @@ document.addEventListener('mouseover', (e) => {
 document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); });
 document.addEventListener('focusout', hideTip);
 addEventListener('scroll', hideTip, { passive: true });
+document.addEventListener('click', () => setTimeout(() => { if (tipFor && tipFor.isConnected) showTip(tipFor); }, 60));
 
 const progressPanel = document.getElementById('progressPanel');
 const progressSteps = document.getElementById('progressSteps');
@@ -221,6 +339,13 @@ function finishProgress() {
 function showError(message) {
   statusLine.textContent = message;
   statusLine.hidden = false;
+  repoInput.setAttribute('aria-invalid', 'true');
+  repoInput.setAttribute('aria-describedby', 'statusLine');
+}
+function clearError() {
+  statusLine.hidden = true;
+  repoInput.removeAttribute('aria-invalid');
+  repoInput.removeAttribute('aria-describedby');
 }
 
 const STATIC = !!window.EVOMIND_STATIC;
@@ -275,8 +400,14 @@ form.addEventListener('submit', (e) => {
   const horizon_days = parseInt(document.getElementById('horizon').value, 10);
   const train_fraction = parseFloat(document.getElementById('trainFraction').value);
   const use_llm_szz = document.getElementById('useLlmSzz').checked;
-  if (!repo) return;
+  if (!repo || scanning) return;
 
+  const stamp = document.getElementById('stamp');
+  const lastStamp = stamp.textContent;
+  scanning = true;
+  sheet.classList.add('scanning');
+  setScanForm(false);
+  clearError();
   if (currentView() !== 'risk') history.replaceState(null, '', '#risk');
   showView();
   window.scrollTo(0, 0);
@@ -284,14 +415,12 @@ form.addEventListener('submit', (e) => {
   setOptions(false);
   btn.disabled = true;
   btnLabel.textContent = 'Analyzing…';
-  statusLine.hidden = true;
   results.hidden = true;
   emptyState.hidden = true;
   document.getElementById('pageTitle').textContent = repoName(repo);
   document.title = `${repoName(repo)} · EvoMind`;
-  titleWrap.classList.remove('drawn');
   document.getElementById('pageSub').textContent = 'Analysis in progress.';
-  document.getElementById('stamp').textContent = '';
+  stamp.textContent = '';
   resetProgress();
 
   const params = new URLSearchParams({ repo, horizon_days, train_fraction, top_n: 30, use_llm_szz });
@@ -315,9 +444,10 @@ form.addEventListener('submit', (e) => {
     finishProgress();
     currentRepo = repo;
     savedOnly = replay;
+    endScan();
     render(data);
     document.dispatchEvent(new CustomEvent('evo:result', { detail: data }));
-    document.getElementById('stamp').textContent = `Analysed ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+    stamp.textContent = replay ? 'Saved analysis' : `Analysed ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
     btn.disabled = false;
     btnLabel.textContent = 'Analyze';
     es.close();
@@ -325,6 +455,7 @@ form.addEventListener('submit', (e) => {
 
   es.addEventListener('error', (ev) => {
     finishProgress();
+    endScan();
     let message = SERVER_DOWN;
     if (ev.data) {
       try { message = JSON.parse(ev.data).detail || message; } catch (_) {}
@@ -333,34 +464,34 @@ form.addEventListener('submit', (e) => {
     document.dispatchEvent(new CustomEvent('evo:error', { detail: message }));
     results.hidden = !lastData;
     emptyState.hidden = !!lastData;
-    if (lastData) renderTitle(lastData);
+    stamp.textContent = lastStamp;
+    if (lastData) {
+      renderTitle(lastData);
+      showView();
+      enterView();
+    }
+    setScanForm(true, !document.body.classList.contains('locked'));
     btn.disabled = false;
     btnLabel.textContent = 'Analyze';
     es.close();
   });
 });
 
-let riskFilesData = [];
-let riskSort = { key: 'risk_score', dir: 'desc' };
-let riskFilter = '';
-
-let coupledFilesData = [];
-let couplingSort = { key: 'afferent', dir: 'desc' };
-let couplingFilter = '';
+function endScan() {
+  scanning = false;
+  sheet.classList.remove('scanning');
+}
 
 function renderTitle(data) {
   document.getElementById('pageTitle').textContent = repoName(data.repo || currentRepo || '');
   document.title = `${repoName(data.repo || currentRepo || '')} · EvoMind`;
-  document.getElementById('pageSub').textContent =
-    `Chance that each file needs a bug fix within ${data.horizon_days} days, and why.`;
 }
 
 function render(data) {
   lastData = data;
   arrived.clear();
-  titleWrap.classList.remove('drawn');
   emptyState.hidden = true;
-  statusLine.hidden = true;
+  clearError();
   results.hidden = false;
   renderTitle(data);
   renderHistory(data);
@@ -424,59 +555,7 @@ function render(data) {
   prStatus.hidden = true;
   showView();
   document.dispatchEvent(new CustomEvent('evo:data', { detail: data }));
-}
-
-function renderHistory(data) {
-  const el = document.getElementById('history');
-  const cutoff = new Date(data.cutoff).getTime();
-  const windowEndRaw = cutoff + data.horizon_days * 86400000;
-  if (!data.history_start || !data.history_end) {
-    el.innerHTML = `<ul class="history-legend"><li><span class="key seg-train"></span><b>Learned from history up to ${fmtDate(data.cutoff)}</b><span class="when">${data.training_files} files, labelled by bug fixes in the next ${data.horizon_days} days</span></li></ul>`;
-    return;
-  }
-  const start = new Date(data.history_start).getTime();
-  const end = new Date(data.history_end).getTime();
-  const windowEnd = Math.min(windowEndRaw, end);
-  const total = Math.max(end - start, 1);
-  const share = v => Math.max(v / total, 0);
-  const years = (end - start) / (365.25 * 86400000);
-  el.innerHTML = `
-    <div class="history-bar" role="img" aria-label="History from ${fmtDate(start)} to ${fmtDate(end)}; trained up to ${fmtDate(cutoff)}">
-      <span class="seg-train" style="flex-grow:${share(cutoff - start)}"></span>
-      <span class="seg-window" style="flex-grow:${share(windowEnd - cutoff)}"></span>
-      <span class="seg-after" style="flex-grow:${share(end - windowEnd)}"></span>
-    </div>
-    <ul class="history-legend">
-      <li><span class="key seg-train"></span><b>Learned from ${years >= 2 ? Math.round(years) + ' years' : 'the history'} of commits</b><span class="when num">${fmtDate(start)} – ${fmtDate(cutoff)} · ${data.training_files} files</span></li>
-      <li><span class="key seg-window"></span><b>Labelled by fixes in the next ${data.horizon_days} days</b><span class="when num">${fmtDate(cutoff)} – ${fmtDate(windowEnd)}</span></li>
-      <li><span class="key seg-after"></span><b>Scored at the latest commit</b><span class="when num">${fmtDate(end)} · ${data.top_risk_files.length} riskiest shown</span></li>
-    </ul>`;
-}
-
-function renderMetricTable(evaluation, bestModel) {
-  const rows = [...evaluation].sort((a, b) => (a.model_name === bestModel ? -1 : b.model_name === bestModel ? 1 : 0));
-  const fmt = v => Number.isFinite(v) ? v.toFixed(3) : 'n/a';
-  document.querySelector('#metricTable tbody').innerHTML = rows.map(r => `<tr>
-      <td>${escapeHtml(MODEL_LABEL[r.model_name] || r.model_name)}${r.model_name === bestModel ? ' <span class="pill" style="margin-left:8px">Selected</span>' : ''}</td>
-      <td class="n">${fmt(r.precision)}</td>
-      <td class="n">${fmt(r.recall)}</td>
-      <td class="n">${fmt(r.f1)}</td>
-      <td class="n">${fmt(r.roc_auc)}</td>
-      <td class="n">${fmt(r.average_precision)}</td>
-    </tr>`).join('');
-}
-
-function renderFeatureImportance(importances, kind) {
-  document.getElementById('featureImportanceDesc').textContent =
-    kind ? `Feature importances, ${kind}.` : 'Feature importances from the selected model.';
-  const entries = Object.entries(importances).slice(0, 8);
-  const max = Math.max(...entries.map(([, v]) => v), 0.001);
-  document.getElementById('featureImportance').innerHTML = entries.length ? entries.map(([name, val], i) => `
-    <div class="bar-row" style="--i:${i}">
-      <span title="${escapeHtml(name)}">${escapeHtml(FEATURE_LABEL[name] || name)}</span>
-      <span class="track"><i style="width:${Math.max(2, (val / max) * 100)}%"></i></span>
-      <span class="num">${val.toFixed(3)}</span>
-    </div>`).join('') : '<p class="muted">No importances reported.</p>';
+  enterView();
 }
 
 function wireSortableHeaders(theadEl, state, applyFn) {
@@ -494,327 +573,4 @@ function wireSortableHeaders(theadEl, state, applyFn) {
       applyFn();
     });
   });
-}
-wireSortableHeaders(document.getElementById('riskTableHead'), riskSort, applyRiskView);
-wireSortableHeaders(document.getElementById('couplingTableHead'), couplingSort, applyCouplingView);
-
-document.getElementById('riskSearch').addEventListener('input', (e) => {
-  riskFilter = e.target.value.trim().toLowerCase();
-  applyRiskView();
-});
-document.getElementById('couplingSearch').addEventListener('input', (e) => {
-  couplingFilter = e.target.value.trim().toLowerCase();
-  applyCouplingView();
-});
-
-function applyRiskView() {
-  let rows = riskFilesData;
-  if (riskFilter) rows = rows.filter(f => matches(f.file_path, riskFilter));
-  rows = sortRows(rows, riskSort.key, riskSort.dir);
-  document.getElementById('riskRowCount').textContent =
-    riskFilesData.length ? (riskFilter ? `${rows.length} of ${riskFilesData.length} files` : plural(riskFilesData.length, 'file')) : '';
-  renderRiskTable(rows);
-}
-
-function applyCouplingView() {
-  let rows = coupledFilesData;
-  if (couplingFilter) rows = rows.filter(f => matches(f.file_path, couplingFilter));
-  rows = sortRows(rows, couplingSort.key, couplingSort.dir);
-  document.getElementById('couplingRowCount').textContent =
-    coupledFilesData.length ? (couplingFilter ? `${rows.length} of ${coupledFilesData.length} files` : plural(coupledFilesData.length, 'file')) : '';
-  renderCoupling(rows);
-}
-
-function renderReasons(reasons) {
-  if (!reasons || !reasons.length) return '';
-  return `<ul class="reasons">${reasons.map(r => {
-    const top = Math.max(1, Math.round((1 - r.percentile) * 100));
-    return `<li><span>${escapeHtml(r.label)}</span><span class="v num">${formatValue(r.value)}</span>` +
-      `<span>top ${top}%</span><span class="imp num" data-tip="If this were typical for the repository,\nrisk would fall by ${r.impact.toFixed(3)}">+${r.impact.toFixed(2)} risk</span></li>`;
-  }).join('')}</ul>`;
-}
-
-function renderTrend(points, delta) {
-  const known = (points || []).map((p, i) => ({ i, r: p.risk, d: p.date })).filter(p => p.r !== null && p.r !== undefined);
-  if (known.length < 2 || delta === null || delta === undefined) return '<span class="muted">New</span>';
-  const W = 72, H = 22, n = points.length - 1;
-  const x = i => 2 + (i / n) * (W - 4);
-  const y = r => H - 2 - r * (H - 4);
-  const rising = delta > 0.02, falling = delta < -0.02;
-  const cls = rising ? 'up' : falling ? 'down' : 'muted';
-  const line = known.map(p => `${x(p.i).toFixed(1)},${y(p.r).toFixed(1)}`).join(' ');
-  const last = known[known.length - 1];
-  const points6 = known.map(p => `${fmtDate(p.d)}   ${p.r.toFixed(2)}`).join('&#10;');
-  const sign = delta > 0 ? '+' : delta < 0 ? '−' : '';
-  return `<span class="trend ${cls}" tabindex="0" data-tip="${points6}" aria-label="Risk went from ${known[0].r.toFixed(2)} to ${last.r.toFixed(2)}">` +
-    `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">` +
-    `<line x1="2" x2="${W - 2}" y1="${y(0.5)}" y2="${y(0.5)}" stroke="var(--border)" stroke-dasharray="2 3"/>` +
-    `<polyline points="${line}" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>` +
-    `<circle cx="${x(last.i)}" cy="${y(last.r)}" r="2.4" fill="currentColor"/></svg>` +
-    `<span class="trend-delta num">${sign}${Math.abs(delta).toFixed(2)}</span></span>`;
-}
-
-const PEN_CIRCLE = '<svg class="pen-circle" viewBox="0 0 40 36" aria-hidden="true"><path pathLength="1" d="M27 5 C 14 1, 3 9, 4 19 C 5 30, 22 35, 32 27 C 40 20, 36 7, 22 4 C 17 3, 12 5, 9 8"/></svg>';
-
-function renderRiskTable(files) {
-  const tbody = document.getElementById('riskTableBody');
-  if (!files.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">${riskFilesData.length ? 'No files match that filter.' : 'No files were scored.'}</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = files.map((f, i) => `<tr style="--i:${Math.min(i, 14)}">
-      <td class="rank n num">${f.originalRank === 1 ? `<span class="penned">1${PEN_CIRCLE}</span>` : f.originalRank}</td>
-      <td class="file"><div class="path">${escapeHtml(displayPath(f.file_path))}</div>${renderReasons(f.reasons)}</td>
-      <td class="band">${bandPill(f.risk_score)}</td>
-      <td class="n score-cell"><span class="score"><span class="meter"><i style="width:${Math.max(2, f.risk_score * 100)}%"></i></span><span class="num">${f.risk_score.toFixed(3)}</span></span></td>
-      <td class="n trend-cell">${renderTrend(f.trend, f.trend_delta)}</td>
-      <td class="ask"><button class="btn small ai-btn" type="button" data-file="${escapeHtml(f.file_path)}">Ask AI</button></td>
-    </tr>`).join('');
-  tbody.querySelectorAll('.ai-btn').forEach(el => {
-    el.addEventListener('click', () => openRecommendation(el.dataset.file));
-  });
-}
-
-function renderCoupling(files) {
-  const tbody = document.getElementById('couplingTableBody');
-  if (!files.length) {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty-cell">${coupledFilesData.length ? 'No files match that filter.' : 'No imports between files of this repository were found.'}</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = files.map((f, i) => `<tr style="--i:${Math.min(i, 14)}">
-      <td><div class="path">${escapeHtml(displayPath(f.file_path))}</div></td>
-      <td class="n num">${f.afferent}</td>
-      <td class="n num">${f.efferent}</td>
-      <td class="n"><span class="score"><span class="meter"><i style="width:${Math.max(2, f.instability * 100)}%"></i></span><span class="num">${f.instability.toFixed(2)}</span></span></td>
-    </tr>`).join('');
-}
-
-function renderCycles(cyclicGroups) {
-  const list = document.getElementById('cyclesList');
-  document.getElementById('navCycleCount').textContent = cyclicGroups && cyclicGroups.length ? cyclicGroups.length : '';
-  if (cyclicGroups && cyclicGroups.length) {
-    list.innerHTML = cyclicGroups.map((group, g) => `<li class="cycle-card" style="--i:${Math.min(g, 8)}">
-        <div class="cycle-head"><h3>Loop ${g + 1}</h3><span class="pill neg">${plural(group.length, 'file')}</span></div>
-        ${cycleRing(group.length)}
-        <ol class="cycle-files">${group.map((f, i) => `<li data-i="${i}"><b>${i + 1}</b><span>${escapeHtml(displayPath(f))}</span></li>`).join('')}</ol>
-      </li>`).join('');
-  } else {
-    list.innerHTML = '<li class="muted">No circular imports found.</li>';
-  }
-}
-
-function cycleRing(n) {
-  const S = 180, c = S / 2, r = 64, nodeR = n > 8 ? 10 : 13;
-  const pts = Array.from({ length: n }, (_, i) => {
-    const a = -Math.PI / 2 + i * 2 * Math.PI / n;
-    return [c + r * Math.cos(a), c + r * Math.sin(a)];
-  });
-  const path = `M ${c} ${c - r} A ${r} ${r} 0 1 1 ${c - 0.01} ${c - r} Z`;
-  return `<svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" aria-hidden="true">
-    <circle class="ring-track" cx="${c}" cy="${c}" r="${r}"/>
-    <circle class="ring-flow" cx="${c}" cy="${c}" r="${r}"/>
-    <circle class="ring-dot" r="4"><animateMotion dur="${(2 + n * 0.35).toFixed(1)}s" repeatCount="indefinite" path="${path}"/></circle>
-    ${pts.map(([x, y], i) => `<g class="ring-node" data-i="${i}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${nodeR}"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}">${i + 1}</text></g>`).join('')}
-  </svg>`;
-}
-const cyclesListEl = document.getElementById('cyclesList');
-cyclesListEl.addEventListener('mouseover', (e) => {
-  const card = e.target.closest('.cycle-card');
-  if (!card) return;
-  const hit = e.target.closest('[data-i]');
-  card.querySelectorAll('[data-i]').forEach(el => el.classList.toggle('on', !!hit && el.dataset.i === hit.dataset.i));
-});
-cyclesListEl.addEventListener('mouseleave', () => cyclesListEl.querySelectorAll('.on').forEach(el => el.classList.remove('on')));
-
-const recModal = document.getElementById('recModal');
-const recBody = document.getElementById('recBody');
-const recFilePath = document.getElementById('recFilePath');
-let recReturnFocus = null;
-
-document.getElementById('recClose').addEventListener('click', closeRecommendation);
-recModal.addEventListener('click', (e) => { if (e.target === recModal) closeRecommendation(); });
-
-function closeRecommendation() {
-  if (recModal.hidden || recModal.classList.contains('closing')) return;
-  const done = () => {
-    recModal.hidden = true;
-    recModal.classList.remove('closing');
-    if (recReturnFocus) recReturnFocus.focus();
-  };
-  if (reduceMotion) { done(); return; }
-  recModal.classList.add('closing');
-  setTimeout(done, 150);
-}
-
-const PRIORITY_PILL = { high: 'neg', medium: 'warn', low: '' };
-
-async function openRecommendation(filePath) {
-  if (!LIVE || savedOnly) {
-    recReturnFocus = document.activeElement;
-    recFilePath.textContent = displayPath(filePath);
-    recBody.innerHTML = !LIVE
-      ? `<p class="muted">AI recommendations need ${LIVE_ONLY}</p>`
-      : '<p class="muted">This is a saved analysis, so the server has no source code to show the model. Press Analyze to scan the repository again, then ask.</p>';
-    recModal.hidden = false;
-    document.getElementById('recClose').focus();
-    return;
-  }
-  recReturnFocus = document.activeElement;
-  recFilePath.textContent = displayPath(filePath);
-  recBody.innerHTML = '<p class="status-text"><span class="spinner" aria-hidden="true"></span>Asking the model for a recommendation…</p>';
-  recModal.hidden = false;
-  document.getElementById('recClose').focus();
-
-  try {
-    const res = await fetch(`${API}/recommend`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repo: currentRepo, file_path: filePath }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Recommendation failed.');
-    const suggestions = data.suggestions.length
-      ? data.suggestions.map(s => `<div class="suggestion">
-          <div class="head"><span class="pill ${PRIORITY_PILL[s.priority] ?? ''}">${escapeHtml(s.priority)}</span>${escapeHtml(s.issue)}</div>
-          <p>${escapeHtml(s.recommendation)}</p>
-        </div>`).join('')
-      : '<p class="muted">The model did not flag any concrete issues.</p>';
-    recBody.innerHTML = `<p class="summary">${escapeHtml(data.summary)}</p>${suggestions}`;
-  } catch (err) {
-    recBody.innerHTML = `<p class="error-text">${escapeHtml(err.message)}</p>`;
-  }
-}
-
-const prBtn = document.getElementById('prBtn');
-const prBtnLabel = prBtn.querySelector('.pr-btn-label');
-const prStatus = document.getElementById('prStatus');
-const prResult = document.getElementById('prResult');
-
-function renderPrReport(data) {
-  const scored = data.files.filter(f => f.risk_score !== null);
-  const unscored = data.files.filter(f => f.risk_score === null);
-  const high = data.high_risk_count;
-  const headline = high
-    ? `This pull request touches <b>${plural(high, 'high-risk file')}</b> (Serious or above). Worth a careful review.`
-    : scored.length ? 'No high-risk files touched.' : 'None of the changed files could be scored.';
-  const rows = scored.map(f => `<tr>
-      <td><div class="path">${escapeHtml(displayPath(f.path))}</div>${renderReasons(f.reasons)}</td>
-      <td>${bandPill(f.risk_score)}</td>
-      <td class="n">${trendText(f.trend_delta)}</td>
-      <td class="n"><span class="score"><span class="meter"><i style="width:${Math.max(2, f.risk_score * 100)}%"></i></span><span class="num">${f.risk_score.toFixed(3)}</span></span></td>
-    </tr>`).join('');
-  const table = scored.length ? `<div class="table-wrap"><table><thead><tr><th>Changed file</th><th>Band</th><th class="n">Trend</th><th class="n">Risk</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
-  const rest = unscored.length
-    ? `<div class="unscored"><h3>Not scored</h3><ul>${unscored.map(f => `<li><code>${escapeHtml(displayPath(f.path))}</code> · ${escapeHtml(f.note)}</li>`).join('')}</ul></div>` : '';
-  const link = data.comment_url ? `<p class="foot">Comment posted: <a href="${escapeHtml(data.comment_url)}" target="_blank" rel="noopener">view on GitHub</a></p>` : '';
-  prResult.innerHTML = `<p class="headline">${headline}</p>${table}${rest}${link}`;
-}
-
-prBtn.addEventListener('click', async () => {
-  if (!LIVE) { prStatus.hidden = false; prStatus.textContent = `The pull-request check needs ${LIVE_ONLY}`; return; }
-  const number = parseInt(document.getElementById('prNumber').value, 10);
-  prStatus.hidden = false;
-  if (!currentRepo) { prStatus.textContent = 'Run an analysis first. The check reuses it.'; return; }
-  if (!number || number < 1) { prStatus.textContent = 'Enter a pull request number.'; return; }
-  prBtn.disabled = true;
-  prBtnLabel.textContent = 'Checking…';
-  prStatus.innerHTML = `<span class="spinner" aria-hidden="true"></span>Fetching the files changed in #${number}…`;
-  prResult.innerHTML = '';
-  try {
-    const res = await fetch(`${API}/pr-risk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repo: currentRepo, pr_number: number, post_comment: document.getElementById('prPost').checked }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Pull request check failed.');
-    prStatus.textContent = `#${number}: ${plural(data.files.length, 'changed file')}.`;
-    renderPrReport(data);
-  } catch (err) {
-    prStatus.textContent = err.message;
-  } finally {
-    prBtn.disabled = false;
-    prBtnLabel.textContent = 'Check pull request';
-  }
-});
-
-const roBtn = document.getElementById('rollingOriginBtn');
-const roBtnLabel = roBtn.querySelector('.run-btn-label');
-const roProgress = document.getElementById('rollingOriginProgress');
-const roStatus = document.getElementById('rollingOriginStatus');
-const roResults = document.getElementById('rollingOriginResults');
-
-roBtn.addEventListener('click', () => {
-  if (!LIVE) { roResults.innerHTML = `<p class="muted">Rolling-origin evaluation needs ${LIVE_ONLY}</p>`; return; }
-  if (!currentRepo) return;
-  const horizon_days = parseInt(document.getElementById('horizon').value, 10);
-
-  roBtn.disabled = true;
-  roBtnLabel.textContent = 'Running…';
-  roResults.innerHTML = '';
-  roStatus.textContent = 'Starting…';
-  roProgress.hidden = false;
-
-  const params = new URLSearchParams({ repo: currentRepo, horizon_days });
-  [0.5, 0.65, 0.8].forEach(c => params.append('cutoffs', c));
-  const es = new EventSource(`${API}/rolling-origin/stream?${params.toString()}`);
-
-  es.addEventListener('progress', (ev) => {
-    roStatus.textContent = JSON.parse(ev.data).message;
-  });
-
-  es.addEventListener('result', (ev) => {
-    roProgress.hidden = true;
-    roBtn.disabled = false;
-    roBtnLabel.textContent = 'Run rolling-origin evaluation';
-    renderRollingOrigin(JSON.parse(ev.data));
-    es.close();
-  });
-
-  es.addEventListener('error', (ev) => {
-    roProgress.hidden = true;
-    roBtn.disabled = false;
-    roBtnLabel.textContent = 'Run rolling-origin evaluation';
-    let message = 'Rolling-origin evaluation failed: the connection to the server was lost. Check that the EvoMind server is running, then try again.';
-    if (ev.data) {
-      try { message = JSON.parse(ev.data).detail || message; } catch (_) {}
-    }
-    roResults.innerHTML = `<p class="error-text">${escapeHtml(message)}</p>`;
-    es.close();
-  });
-});
-
-function renderRollingOrigin(data) {
-  const summary = Object.entries(data.summary).map(([model, s]) => `<tr>
-      <td>${escapeHtml(MODEL_LABEL[model] || model)}</td>
-      <td class="n">${s.f1_mean.toFixed(3)} ± ${s.f1_std.toFixed(3)}</td>
-      <td class="n">${s.roc_auc_mean.toFixed(3)} ± ${s.roc_auc_std.toFixed(3)}</td>
-    </tr>`).join('');
-  const folds = data.folds.map(f => f.evaluation.map((r, j) => `<tr>
-      <td>${j === 0 ? `${fmtDate(f.train_cutoff)} → ${fmtDate(f.test_cutoff)}<span class="hint" style="display:block">${f.train_files} train, ${f.test_files} test files</span>` : ''}</td>
-      <td>${escapeHtml(MODEL_LABEL[r.model_name] || r.model_name)}</td>
-      <td class="n">${r.f1.toFixed(3)}</td>
-      <td class="n">${r.roc_auc.toFixed(3)}</td>
-    </tr>`).join('')).join('');
-  roResults.innerHTML = `
-    <div class="table-wrap"><table><thead><tr><th>Model</th><th class="n">F1, mean ± sd</th><th class="n">ROC-AUC, mean ± sd</th></tr></thead><tbody>${summary}</tbody></table></div>
-    <div class="table-wrap" style="margin-top:24px"><table><thead><tr><th>Train → test cutoff</th><th>Model</th><th class="n">F1</th><th class="n">ROC-AUC</th></tr></thead><tbody>${folds}</tbody></table></div>`;
-}
-
-fetch('/static/sample-analysis.json', { method: 'HEAD' })
-  .then(r => { if (r.ok) document.getElementById('sampleLink').hidden = false; })
-  .catch(() => {});
-
-if (new URLSearchParams(location.search).has('sample')) {
-  fetch('/static/sample-analysis.json')
-    .then(r => r.json())
-    .then(data => {
-      currentRepo = data.repo;
-      savedOnly = true;
-      document.getElementById('repo').value = data.repo;
-      render(data);
-      document.dispatchEvent(new CustomEvent('evo:result', { detail: data }));
-      document.getElementById('stamp').textContent = 'Saved analysis';
-    })
-    .catch(() => showError('The saved analysis could not be loaded.'));
 }

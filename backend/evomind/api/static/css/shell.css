@@ -1,0 +1,9 @@
+:root { --ink: var(--text); --soft: var(--muted); --red: var(--negative); --hair: color-mix(in srgb, var(--text) 16%, transparent); --page: 1296px; --gutter: 72px; --ease: cubic-bezier(0.2, 0.8, 0.2, 1); }
+body:not(.locked) { font-size: 15px; line-height: 1.5; }
+.app { display: block; min-height: 100svh; }
+
+.shell { display: flex; align-items: center; gap: 28px; max-width: calc(var(--page) + 2 * var(--gutter)); height: 76px; margin: 0 auto; padding: 0 var(--gutter); font-size: 14px; white-space: nowrap; }
+.shell-brand { margin-right: auto; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+.shell-menu, .shell-menu nav { position: relative; display: flex; align-items: center; gap: 28px; }
+.shell .nav-item { width: auto; height: 32px; padding: 0; gap: 5px; border-radius: 3px; background: none; color: var(--soft); font-weight: 400; }
+.shell .nav-item:hover, .shell .nav-item[aria-current="page"] { background: none; color: var(--ink); }

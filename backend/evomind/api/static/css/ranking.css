@@ -73,3 +73,17 @@
   .rk-track { margin-right: 20px; }
   .rk-note { min-height: 40px; padding-left: 0; }
 }
+.rk-compact .rk-row { grid-template-columns: 26px minmax(0, 1fr) 52px 56px; align-items: start; height: 56px; padding-top: 10px; }
+.rk-compact .rk-gap { display: none; }
+.rk-compact .rk-path { padding-right: 8px; font-size: 14px; }
+.rk-compact .rk-v { font-size: 16px; line-height: 20px; }
+.rk-compact .rk-key { display: none; }
+.rk-compact .rk-detail { grid-template-columns: minmax(0, 1fr); }
+.rk-compact .rk-left { padding-right: 0; }
+.rk-compact .rk-name { font-size: 17px; }
+.rk-compact .rk-big { font-size: clamp(120px, 38vw, 200px); }
+.rk-compact .rk-right { padding-top: 36px; }
+.rk-compact .rk-whys li + li { margin-top: 32px; }
+.rk-compact .rk-whys li:first-child .rk-scale { height: 72px; }
+.rk-compact .rk-whys b { font-size: 18px; }
+.rk-compact .rk-status b { font-size: 20px; }

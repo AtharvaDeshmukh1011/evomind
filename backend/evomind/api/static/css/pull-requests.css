@@ -1,0 +1,19 @@
+[data-view-panel="pull-requests"] .pr-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; margin-top: 12px; }
+[data-view-panel="pull-requests"] .pr-sentence { font-size: clamp(30px, 4.3vw, 62px); font-weight: 500; line-height: 1.15; letter-spacing: -0.035em; white-space: nowrap; }
+[data-view-panel="pull-requests"] .pr-sentence label { cursor: text; }
+[data-view-panel="pull-requests"] #prNumber { appearance: textfield; -moz-appearance: textfield; width: calc(var(--digits, 4) * 1ch + 0.12em); margin-left: 0.04em; padding: 0; border: 0; border-bottom: 3px solid var(--ink); border-radius: 0; background: none; color: var(--ink); font: inherit; letter-spacing: inherit; font-variant-numeric: tabular-nums; caret-color: var(--red); }
+[data-view-panel="pull-requests"] #prNumber::-webkit-inner-spin-button, [data-view-panel="pull-requests"] #prNumber::-webkit-outer-spin-button { appearance: none; margin: 0; }
+[data-view-panel="pull-requests"] #prNumber::placeholder { color: var(--soft); opacity: 0.45; }
+[data-view-panel="pull-requests"] #prNumber:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
+[data-view-panel="pull-requests"] #prBtn { height: 46px; min-width: 148px; padding: 0 22px; font-size: 15px; box-shadow: none; }
+[data-view-panel="pull-requests"] .pr-options { display: grid; grid-template-columns: max-content minmax(0, 76ch); align-items: start; gap: 10px 40px; margin-top: 24px; font-size: 14px; line-height: 20px; }
+[data-view-panel="pull-requests"] .pr-options .meta { color: var(--soft); }
+[data-view-panel="pull-requests"] .pr-answer { position: relative; z-index: 1; min-height: 82px; margin-top: 34px; pointer-events: none; }
+[data-view-panel="pull-requests"] .pr-answer > * { width: fit-content; pointer-events: auto; }
+[data-view-panel="pull-requests"] .status-text { display: block; margin: 0 0 4px; color: var(--soft); font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
+[data-view-panel="pull-requests"] .pr-say { font-size: 22px; line-height: 30px; letter-spacing: -0.012em; text-wrap: balance; }
+[data-view-panel="pull-requests"] .pr-say b { color: var(--red); font-weight: 500; }
+[data-view-panel="pull-requests"] .pr-sub { margin-top: 2px; color: var(--soft); }
+[data-view-panel="pull-requests"] .pr-sub a { color: var(--ink); text-underline-offset: 3px; }
+[data-view-panel="pull-requests"] #prCanvas { height: calc(clamp(320px, 100svh - 500px, 460px) + 90px); margin-top: -90px; }
+[data-view-panel="pull-requests"] #prCanvas.flat { height: 270px; }

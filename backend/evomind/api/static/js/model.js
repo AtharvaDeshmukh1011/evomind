@@ -57,7 +57,40 @@ function renderHistory(data) {
     </div>`;
 }
 
+function renderMetricTable(evaluation, bestModel) {
+  document.querySelectorAll('#metricTable thead th').forEach((th, i) => {
+    if (!METRIC_TIPS[i] || th.querySelector('button')) return;
+    const label = th.textContent;
+    th.innerHTML = `<button type="button" class="explain" data-tip="${escapeHtml(METRIC_TIPS[i])}" aria-description="${escapeHtml(METRIC_TIPS[i])}">${escapeHtml(label)}</button>`;
+  });
+  const rows = [...evaluation].sort((a, b) => (a.model_name === bestModel ? -1 : b.model_name === bestModel ? 1 : 0));
+  document.querySelector('#metricTable tbody').innerHTML = rows.map(r => `<tr>
+      <td>${escapeHtml(modelName(r.model_name))}${r.model_name === bestModel ? ' <span class="chosen">Selected</span>' : ''}</td>
+      <td class="n">${modelFixed(r.precision)}</td>
+      <td class="n">${modelFixed(r.recall)}</td>
+      <td class="n">${modelFixed(r.f1)}</td>
+      <td class="n">${modelFixed(r.roc_auc)}</td>
+      <td class="n">${modelFixed(r.average_precision)}</td>
+    </tr>`).join('') || '<tr><td class="empty-cell" colspan="6">No evaluation reported.</td></tr>';
+}
 
+function renderFeatureImportance(importances, kind) {
+  const entries = Object.entries(importances || {}).slice(0, 8);
+  document.getElementById('featureImportanceDesc').textContent =
+    (kind ? `Feature importances, ${kind}.` : 'Feature importances from the selected model.') +
+    (entries.length ? ' A longer bar has more say in the score. It does not show whether it raises or lowers it.' : '');
+  const max = Math.max(...entries.map(([, v]) => v), 0.001);
+  document.getElementById('featureImportance').innerHTML = entries.length ? entries.map(([name, val], i) => {
+    const label = escapeHtml(FEATURE_LABEL[name] || name);
+    const tip = escapeHtml(FEATURE_TIPS[name] || '');
+    return `
+    <div class="bar-row" style="--i:${i}">
+      <span title="${escapeHtml(name)}">${tip ? `<button type="button" class="explain" data-tip="${tip}" aria-description="${tip}">${label}</button>` : label}</span>
+      <span class="track"><i style="width:${Math.max(0.5, (val / max) * 100)}%"></i></span>
+      <span class="num">${modelFixed(val)}</span>
+    </div>`;
+  }).join('') : '<p class="muted">No importances reported.</p>';
+}
 
 const roBtn = document.getElementById('rollingOriginBtn');
 const roBtnLabel = roBtn.querySelector('.run-btn-label');

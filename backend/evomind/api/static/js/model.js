@@ -300,6 +300,11 @@ function renderRollingOrigin(data) {
   box = M.canvas(stage.querySelector('canvas'), (b) => { box = b; if (due) entrance(); else if (placed && !pins.some(pin => performance.now() < pin.part + 900)) snap(); loop.wake(); });
   M.onTheme(() => { colors = M.colors(); loop.wake(); });
 
+  function setSplit(row) {
+    measured = Boolean(row) && Number.isFinite(row.roc_auc);
+    split = measured ? shareOf(row.roc_auc) : 0;
+    pins.forEach((pin) => { pin.aim = !measured ? 0 : pin.rank < split ? 1 : -1; });
+  }
 
   function basis(row) {
     const positives = Math.round(row.positive_rate * row.n_test);
@@ -332,6 +337,23 @@ function renderRollingOrigin(data) {
     models.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.model === row.model_name)));
   }
 
+  function choose(name) {
+    const row = rows.find(r => r.model_name === name);
+    if (!row || row === current) return;
+    const now = performance.now();
+    pins.forEach((pin) => { pin.was = now >= pin.at ? pin.aim : pin.was; });
+    current = row;
+    setSplit(row);
+    let step = 0;
+    pins.filter(pin => pin.was !== pin.aim).sort((a, b) => (a.aim < a.was ? b.rank - a.rank : a.rank - b.rank)).forEach((pin, _, all) => {
+      pin.at = now + step++ * Math.min(45, 700 / all.length);
+    });
+    pins.forEach((pin) => { pin.part = 0; });
+    write(row);
+    if (still()) snap();
+    showNumber(performance.now());
+    loop.wake();
+  }
 
   function build(next) {
     if (!next || next === data) return;
@@ -352,6 +374,20 @@ function renderRollingOrigin(data) {
     loop.wake();
   }
 
+  function entrance() {
+    due = !box || !box.w;
+    if (due) return;
+    const now = performance.now();
+    pins.forEach((pin) => {
+      Object.assign(pin, { was: 0, enter: now + pin.i * 5, at: now + 420 + pin.i * 9, part: now + 1420 + pin.i * 3 });
+      const from = slot(pin.i, false);
+      Object.assign(pin.p, { x: from.x, y: from.y - 36, t: 0, a: 0 });
+      Object.assign(pin.v, { x: 0, y: 0, t: 0, a: 0 });
+    });
+    placed = true;
+    showNumber(now);
+    loop.wake();
+  }
 
   models.addEventListener('click', (e) => {
     const button = e.target.closest('button');

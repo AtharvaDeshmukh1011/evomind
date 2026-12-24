@@ -44,3 +44,25 @@
 [data-view-panel="pull-requests"] .pr-foot { max-width: 84ch; margin-top: 28px; color: var(--soft); font-size: 14px; line-height: 21px; }
 [data-view-panel="pull-requests"] [data-mark] > * { transition: opacity 180ms var(--ease); }
 [data-view-panel="pull-requests"] #prResult:has(.on) [data-mark]:not(.on) > * { opacity: 0.4; }
+
+@media (max-width: 860px) {
+  [data-view-panel="pull-requests"] .pr-sentence { white-space: normal; }
+  [data-view-panel="pull-requests"] .pr-options { grid-template-columns: minmax(0, 1fr); }
+  [data-view-panel="pull-requests"] #prCanvas { height: 390px; }
+}
+@media (max-width: 600px) {
+  [data-view-panel="pull-requests"] .pr-sentence { font-size: 7.1vw; }
+  [data-view-panel="pull-requests"] .n { width: 28px; }
+  [data-view-panel="pull-requests"] .pr-example li { grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 0; }
+  [data-view-panel="pull-requests"] .pr-example .pr-score { padding-left: 16px; }
+  [data-view-panel="pull-requests"] .pr-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  [data-view-panel="pull-requests"] .pr-table, [data-view-panel="pull-requests"] .pr-table tbody { display: block; }
+  [data-view-panel="pull-requests"] .pr-table tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) auto; padding: 14px 0; border-bottom: 1px solid var(--hair); }
+  [data-view-panel="pull-requests"] .pr-table tbody td { width: auto; padding: 0; border: 0; }
+  [data-view-panel="pull-requests"] .pr-table tbody td:not(.n) { width: auto; }
+  [data-view-panel="pull-requests"] .pr-table .file { min-width: 0; grid-column: 2 / -1; margin-bottom: 8px; }
+  [data-view-panel="pull-requests"] .pr-table .band { grid-column: 2; }
+  [data-view-panel="pull-requests"] .pr-table .trend { display: block; text-align: left; }
+  [data-view-panel="pull-requests"] .pr-unscored li { grid-template-columns: 28px minmax(0, 1fr); }
+  [data-view-panel="pull-requests"] .pr-note { grid-column: 2; padding: 0; text-align: left; }
+}

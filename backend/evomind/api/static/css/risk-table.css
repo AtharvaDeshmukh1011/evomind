@@ -22,3 +22,32 @@
 [data-view-panel="risk"] .foot { margin-top: 32px; color: var(--soft); font-size: 14px; line-height: 1.6; }
 
 [data-view-panel="risk"] .table-wrap { margin: 0; padding: 0; overflow: visible; overflow-anchor: none; }
+#riskTable { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+#riskTable th { height: 40px; padding: 0 0 0 24px; border-bottom: 1px solid var(--hair); color: var(--soft); }
+#riskTable th:nth-child(1) { width: 44px; padding: 0; text-align: left; }
+#riskTable th:nth-child(2) { padding-left: 0; }
+#riskTable th:nth-child(3) { width: 104px; }
+#riskTable th:nth-child(4) { width: 264px; }
+#riskTable th:nth-child(5) { width: 190px; }
+#riskTable th:nth-child(6) { width: 84px; }
+#riskTable th .sort { min-height: 32px; }
+#riskTable th.n .sort { flex-direction: row-reverse; }
+#riskTable th .sort::after { width: 12px; text-align: center; }
+#riskTable td { padding: 16px 0 16px 24px; border-bottom: 1px solid var(--hair); line-height: 24px; }
+#riskTable td.rank, #riskTable td.file { padding-left: 0; }
+#riskTable td.rank { width: auto; color: var(--soft); text-align: left; }
+#riskTable tbody tr:last-child td { border-bottom: 0; }
+#riskTable td.empty-cell { padding: 48px 0; color: var(--soft); font-size: 18px; text-align: left; }
+[data-view-panel="risk"].arrive #riskTable :is(tr, i, polyline, circle) { animation: none; }
+
+#riskTable .path { color: var(--ink); font-size: 15px; font-weight: 500; line-height: 24px; }
+#riskTable .path i { color: var(--soft); font-style: normal; font-weight: 400; transition: color 200ms ease; }
+#riskTable .why { display: flex; flex-wrap: wrap; gap: 0 20px; width: 100%; padding: 2px 0 0; border: 0; background: none; color: var(--soft); font: 400 14px/22px var(--font); text-align: left; cursor: pointer; }
+#riskTable .why b { font-weight: 400; }
+#riskTable .why .x { display: none; }
+#riskTable .toggle { color: var(--ink); text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 4px; }
+#riskTable .why[aria-expanded="true"] { display: grid; gap: 4px; padding-top: 8px; }
+#riskTable .why[aria-expanded="true"] .reason { display: grid; grid-template-columns: minmax(0, 260px) 92px 100px; column-gap: 16px; }
+#riskTable .why[aria-expanded="true"] .m { color: var(--ink); }
+#riskTable .why[aria-expanded="true"] .x { display: block; }
+#riskTable .why[aria-expanded="true"] .note { max-width: 58ch; margin-top: 4px; }

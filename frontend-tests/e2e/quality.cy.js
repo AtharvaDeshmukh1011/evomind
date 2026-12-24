@@ -61,7 +61,7 @@ describe('quality view on the online demo', () => {
     cy.get('#qualityNote').should('be.visible').and('contain', 'run EvoMind locally');
     cy.get('#history').should('not.be.visible');
     cy.get('.nav-item[data-view="quality"]').should('have.attr', 'aria-current', 'page');
-    cy.get('.nav-item[data-view="risk"]').click();
+    cy.get('.nav-item[data-view="model"]').click();
     cy.get('#history').should('be.visible');
   });
 

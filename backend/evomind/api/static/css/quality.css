@@ -37,3 +37,30 @@
 [data-view-panel="quality"] .quality-bars .bar-row .track i.soft { background: var(--soft); opacity: 0.55; }
 [data-view-panel="quality"] .table-wrap { margin-top: 40px; }
 [data-view-panel="quality"] th, [data-view-panel="quality"] td { border-bottom-color: var(--hair); }
+[data-view-panel="quality"] .foot { color: var(--soft); max-width: 110ch; }
+[data-view-panel="quality"] #qualityReviews { margin-top: 96px; }
+[data-view-panel="quality"] #qualityReviewsBody .kpis { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 40px; margin: 32px 0 8px; border: 0; border-radius: 0; background: none; }
+[data-view-panel="quality"] .kpi, [data-view-panel="quality"] .kpi + .kpi { padding: 0; border: 0; }
+[data-view-panel="quality"] .kpi-label { color: var(--soft); font-size: 14px; line-height: 20px; }
+[data-view-panel="quality"] .kpi-value { margin-top: 4px; font-size: 52px; line-height: 1.1; font-weight: 500; letter-spacing: -0.04em; }
+[data-view-panel="quality"] .kpi .delta { margin-top: 10px; overflow: visible; color: var(--soft); font-size: 13px; line-height: 19px; white-space: normal; }
+[data-view-panel="quality"] .quality-trend { display: block; max-width: 260px; color: var(--ink); }
+[data-view-panel="quality"] .quality-trend svg { width: 100%; height: auto; overflow: visible; }
+[data-view-panel="quality"] .kpis.draw .trend polyline { animation: draw-line 1100ms cubic-bezier(0.4, 0, 0.2, 1) 150ms both; }
+[data-view-panel="quality"] .kpis.draw .trend circle { animation: fade-in 240ms ease 1150ms both; }
+[data-view-panel="quality"] .quality-empty { padding: 0; border: 0; border-radius: 0; }
+[data-view-panel="quality"] .quality-empty .btn { height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 5px; }
+@media (max-width: 860px) {
+  [data-view-panel="quality"] #qualityPast { display: block; }
+  [data-view-panel="quality"] .seed-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
+  [data-view-panel="quality"] .seed-steps b { font-size: 48px; }
+  [data-view-panel="quality"] .seed-steps span { margin-top: 4px; font-size: 14px; }
+  [data-view-panel="quality"] .seed-scope { gap: 4px 20px; }
+  [data-view-panel="quality"] .seed-labels b, [data-view-panel="quality"] .seed-labels i { display: inline; }
+  [data-view-panel="quality"] .seed-labels i { margin-left: 10px; }
+  [data-view-panel="quality"] .seed-scope button { padding: 8px 0; }
+  [data-view-panel="quality"] .seed-says { grid-template-columns: minmax(0, 1fr); min-height: 190px; }
+  [data-view-panel="quality"] #qualityReviewsBody .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
+  [data-view-panel="quality"] .kpi-value { font-size: 40px; }
+}
+@media (max-width: 860px) and (min-width: 700px) { [data-view-panel="quality"] .seed-says { min-height: 110px; } }

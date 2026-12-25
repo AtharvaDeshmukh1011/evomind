@@ -28,4 +28,22 @@
   const leaves = [...grid.children];
   const leafOf = (view) => leaves.find((el) => el.dataset.leaf === view);
 
+  [...tools.children].forEach((from) => {
+    const copy = from.cloneNode(true);
+    copy.dataset.of = from.id;
+    copy.removeAttribute('id');
+    copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    box.querySelector('.sheets-tools').append(copy);
+    if (from.tagName !== 'BUTTON') return;
+    const label = copy.querySelector('.label');
+    const sync = () => {
+      const text = from.querySelector('.label').textContent;
+      if (label.textContent !== text) label.textContent = text;
+      if (from.hasAttribute('aria-pressed')) copy.setAttribute('aria-pressed', from.getAttribute('aria-pressed'));
+    };
+    copy.addEventListener('click', () => from.click());
+    new MutationObserver(sync).observe(from, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-pressed'] });
+    sync();
+  });
+
 })();

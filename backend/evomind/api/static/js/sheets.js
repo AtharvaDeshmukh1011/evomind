@@ -361,4 +361,38 @@
     }
   }
 
+  function offer() {
+    const on = ready();
+    wide.hidden = !on;
+    phone.setAttribute('aria-controls', on ? 'sheets' : 'sidebar');
+  }
+
+  wide.addEventListener('click', open);
+  phone.addEventListener('click', (e) => {
+    if (!ready()) return;
+    e.stopImmediatePropagation();
+    open();
+  }, true);
+  shut.addEventListener('click', () => close(currentView()));
+  grid.addEventListener('click', (e) => {
+    const leaf = e.target.closest('.leaf');
+    if (!leaf || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    close(leaf.dataset.leaf);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state === 'open') close(currentView());
+  });
+  addEventListener('hashchange', () => {
+    if (state !== 'open') return;
+    turn++;
+    finish();
+  });
+  let queued = 0;
+  new ResizeObserver(() => {
+    cancelAnimationFrame(queued);
+    queued = requestAnimationFrame(draw);
+  }).observe(grid);
+  ['evo:data', 'evo:view', 'evo:result', 'evo:error'].forEach((name) => document.addEventListener(name, () => { offer(); setTimeout(offer); }));
+  offer();
 })();

@@ -272,4 +272,93 @@
     return list;
   }
 
+  function label(open) {
+    wide.setAttribute('aria-expanded', String(open));
+    phone.setAttribute('aria-expanded', String(open));
+  }
+
+  function finish() {
+    settle();
+    delete page.dataset.sheets;
+    page.classList.remove('sheets-on', 'sheets-move');
+    box.hidden = true;
+    asleep.forEach((el) => { el.inert = false; });
+    asleep = [];
+    label(false);
+    state = 'shut';
+    const opener = narrow.matches ? phone : wide;
+    if (opener.getClientRects().length) opener.focus({ preventScroll: true });
+  }
+
+  async function open() {
+    if (state !== 'shut' || !ready()) return;
+    const run = ++turn, still = plain();
+    state = 'open';
+    try {
+      scrolled = scrollY;
+      hideTip();
+      box.hidden = false;
+      const leaf = leafOf(currentView());
+      leaves.forEach((el) => { if (el === leaf) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); });
+      asleep = [...document.body.children].filter((el) => el instanceof HTMLElement && el !== box && !el.inert && el.tagName !== 'SCRIPT');
+      asleep.forEach((el) => { el.inert = true; });
+      label(true);
+      draw();
+      loadPast();
+      leaf.focus({ preventScroll: true });
+      box.scrollTop = Math.max(0, leaf.offsetTop + leaf.offsetHeight + 84 - box.clientHeight);
+      if (!still) {
+        page.classList.add('sheets-move');
+        await finished([...fly(leaf, false), ...others(leaf, false), play(header, { opacity: [1, 0] }, { duration: 160 })]);
+      }
+    } catch (err) { console.warn(err); } finally {
+      if (run === turn) {
+        page.classList.add('sheets-on');
+        page.classList.remove('sheets-move');
+        settle();
+      }
+    }
+  }
+
+  function landed(view) {
+    return new Promise((done) => {
+      const heard = () => {
+        let frames = 3;
+        const next = () => {
+          if (--frames) { requestAnimationFrame(next); return; }
+          clearTimeout(timer);
+          done(true);
+        };
+        requestAnimationFrame(next);
+      };
+      const timer = setTimeout(() => { removeEventListener('hashchange', heard); done(false); }, 400);
+      addEventListener('hashchange', heard, { once: true });
+      location.hash = view;
+    });
+  }
+
+  async function close(view) {
+    if (state !== 'open') return;
+    const run = ++turn, leaf = leafOf(view), moving = view !== currentView();
+    const still = plain();
+    state = 'closing';
+    try {
+      settle();
+      page.classList.add('sheets-on');
+      let steady = true;
+      const gone = still ? [] : others(leaf, true);
+      if (!still) page.classList.add('sheets-move');
+      if (moving) {
+        page.dataset.sheets = 'picking';
+        steady = await landed(view);
+      } else if (scrollY !== scrolled) scrollTo(0, scrolled);
+      if (run === turn && steady && !still && !plain()) {
+        page.classList.remove('sheets-on');
+        await finished([...gone, ...fly(leaf, true), play(header, { opacity: [0, 1] }, { duration: 240, delay: 160 })]);
+      }
+    } catch (err) { console.warn(err); } finally {
+      if (run === turn) finish();
+    }
+  }
+
 })();

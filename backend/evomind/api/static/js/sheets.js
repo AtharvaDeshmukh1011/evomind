@@ -115,4 +115,23 @@
     return { out: `<path class="strand" d="${lines}"/>${knots}${names}`, fact: `${words(lastData.dependency_edge_count, 'import')}, ${words(rings, 'circular group')}` };
   }
 
+  function modelPic(w, h) {
+    const rows = lastData.evaluation || [];
+    const best = rows.find((r) => r.model_name === lastData.best_model) || rows[0];
+    if (!best) return { none: 'No evaluation reported.' };
+    const name = MODEL_LABEL[best.model_name] || best.model_name, auc = best.roc_auc;
+    const known = Number.isFinite(auc);
+    const right = !known ? 0 : auc >= 1 ? 100 : auc <= 0 ? 0 : M.clamp(Math.round(auc * 100), 1, 99);
+    const cols = w > h * 1.25 ? 20 : 10, lines = 100 / cols, cell = w / cols, line = h / lines;
+    const r = Math.min(cell * 0.2, line * 0.1), arm = Math.min(line * 0.28, cell * 1.1);
+    let out = '';
+    for (let i = 0; i < 100; i++) {
+      const x = (i % cols + 0.5) * cell, y = (Math.floor(i / cols) + 0.5) * line;
+      if (!known) { out += `<path class="stem" d="M${n1(x - r * 1.2)} ${n1(y)}h${n1(r * 2.4)}"/>`; continue; }
+      const up = i < right ? -arm : arm;
+      out += `<path class="stem" d="M${n1(x)} ${n1(y - arm)}v${n1(arm * 2)}"/><circle class="red" cx="${n1(x)}" cy="${n1(y + up)}" r="${n1(r)}"/><circle cx="${n1(x)}" cy="${n1(y - up)}" r="${n1(r * (i < right ? 0.72 : 1))}"/>`;
+    }
+    return { out, fact: known ? `${name}, ROC-AUC ${auc.toFixed(3)}` : `${name} could not be measured` };
+  }
+
 })();

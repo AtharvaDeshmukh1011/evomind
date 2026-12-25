@@ -1,3 +1,6 @@
 .pen-sweep { position: fixed; left: 0; top: 0; z-index: 90; width: 100%; height: 100vh; height: 100lvh; color: var(--text); pointer-events: none; contain: strict; }
+.pen-sweep.red { color: var(--negative); }
+.pen-sweep.full { background: currentColor; }
 .pen-sweep path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; stroke-dashoffset: 1; }
+.pen-sweep .pen-dry { stroke: color-mix(in srgb, currentColor 84%, var(--ground)); }
 @media print { .pen-sweep { display: none; } }

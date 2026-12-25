@@ -175,4 +175,32 @@
     return { out, fact: `${likely} likely of ${words(marks.length, 'finding')}` };
   }
 
+  function qualityPic(w, h) {
+    if (!past) return { none: past === false ? 'The results on past bugs could not be loaded.' : '' };
+    const groups = past.repos.filter((r) => r.bugs > 0);
+    if (!groups.length) return { none: 'No results on past bugs.' };
+    const room = w - Math.min(18, w * 0.05) * (groups.length - 1);
+    let p = 22, cols = [];
+    for (; p > 2; p -= 0.5) {
+      cols = groups.map((r) => {
+        for (let c = 1; c <= r.bugs; c++) if ((Math.ceil((r.bugs - r.bugs_top) / c) + Math.ceil(r.bugs_top / c)) * p + 14 <= h) return c;
+        return r.bugs;
+      });
+      if (cols.reduce((a, b) => a + b, 0) * p <= room) break;
+    }
+    const spare = groups.length > 1 ? (w - cols.reduce((a, b) => a + b, 0) * p) / (groups.length - 1) : 0;
+    let x = 0, out = '';
+    const seed = (cx, cy, i, kind) => {
+      const tilt = ((i * 7919 + 37) % 997) / 997 * 46 - 23;
+      out += `<path class="${kind}" transform="translate(${n1(cx)} ${n1(cy)}) rotate(${n1(tilt)}) scale(${(p * 0.92).toFixed(2)})" d="M0-.4C.1-.2.25-.04.25.14.25.29.14.38 0 .38-.14.38-.25.29-.25.14-.25-.04-.1-.2 0-.4Z"/>`;
+    };
+    groups.forEach((r, g) => {
+      const c = cols[g];
+      for (let i = 0; i < r.bugs - r.bugs_top; i++) seed(x + (i % c + 0.5) * p, (Math.floor(i / c) + 0.5) * p, i, 'dim');
+      for (let i = 0; i < r.bugs_top; i++) seed(x + (i % c + 0.5) * p, h - (Math.floor(i / c) + 0.5) * p, i + 5, 'red');
+      x += c * p + spare;
+    });
+    return { out, fact: `Riskiest files held ${past.total.bugs_top} of ${past.total.bugs} past bugs` };
+  }
+
 })();

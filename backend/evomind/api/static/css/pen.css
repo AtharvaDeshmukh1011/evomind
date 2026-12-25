@@ -1,0 +1,3 @@
+.pen-sweep { position: fixed; left: 0; top: 0; z-index: 90; width: 100%; height: 100vh; height: 100lvh; color: var(--text); pointer-events: none; contain: strict; }
+.pen-sweep path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; stroke-dashoffset: 1; }
+@media print { .pen-sweep { display: none; } }

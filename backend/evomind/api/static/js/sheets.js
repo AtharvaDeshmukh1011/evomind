@@ -46,4 +46,43 @@
     sync();
   });
 
+  let state = 'shut', turn = 0, scrolled = 0, asleep = [], past = null;
+  const moves = new Set();
+  const ready = () => !!lastData && !scanning && !results.hidden;
+  const plain = () => calm() || document.hidden || !!(window.EvoPen && window.EvoPen.covering());
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const n1 = (v) => v.toFixed(1);
+  const last = (path) => displayPath(path).split('/').slice(/__init__\.py$/.test(path) ? -2 : -1).join('/');
+  const words = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+  function bar(x, y, w, h, kind = '', r = Math.min(w, h) / 2) {
+    return `<rect class="${kind}" x="${n1(x)}" y="${n1(y)}" width="${n1(w)}" height="${n1(h)}" rx="${n1(r)}"/>`;
+  }
+  function clip(text, room) {
+    const fits = Math.max(3, Math.floor(room / 6.7));
+    return escapeHtml(text.length > fits ? `${text.slice(0, fits - 1)}…` : text);
+  }
+
+  function rankPic(w, h) {
+    const seen = new Set();
+    const files = [...lastData.top_risk_files, ...(lastData.city || [])]
+      .filter((f) => Number.isFinite(f.risk_score) && !seen.has(f.file_path) && seen.add(f.file_path))
+      .sort((a, b) => b.risk_score - a.risk_score);
+    if (!files.length) return { none: 'No files were scored.' };
+    const top = files.slice(0, 8), rest = files.slice(8);
+    const named = w >= 240, left = named ? Math.min(150, w * 0.42) : 0, room = w - left - (named ? 36 : 0);
+    const foot = rest.length ? h * 0.24 : 0, row = Math.min(30, (h - foot) / top.length), thick = M.clamp(row * 0.34, 2.5, 8);
+    let out = top.map((f, i) => {
+      const y = (i + 0.5) * row, hot = f.risk_score >= HOT ? 'red' : '';
+      const text = named ? `<text class="code" x="0" y="${n1(y + 4)}">${clip(last(f.file_path), left - 10)}</text><text x="${n1(w)}" y="${n1(y + 4)}" text-anchor="end">${f.risk_score.toFixed(2)}</text>` : '';
+      return text + bar(left, y - thick / 2, Math.max(3, f.risk_score * room), thick, hot);
+    }).join('');
+    const gap = Math.min(7, (w - 3) / Math.max(1, rest.length - 1)), slim = Math.min(2.5, Math.max(0.6, gap * 0.5));
+    out += rest.map((f, i) => {
+      const tall = 2 + f.risk_score * Math.max(4, foot - 12);
+      return bar(i * gap, h - tall, slim, tall, f.risk_score >= HOT ? 'red' : 'mid');
+    }).join('');
+    return { out, fact: `${last(top[0].file_path)} is highest, ${top[0].risk_score.toFixed(2)}` };
+  }
+
 })();

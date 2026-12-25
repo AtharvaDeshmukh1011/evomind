@@ -229,4 +229,47 @@
     draw();
   }
 
+  function play(el, frames, options) {
+    const move = el.animate(frames, { fill: 'both', easing: EASE, ...options });
+    moves.add(move);
+    return move.finished.catch(() => {});
+  }
+  function settle() {
+    moves.forEach((move) => move.cancel());
+    moves.clear();
+    main.classList.remove('sheets-fly');
+    leaves.forEach((el) => el.classList.remove('leaf-up'));
+  }
+  const finished = (list) => Promise.race([Promise.all(list), wait(FLY + 240)]);
+
+  function fly(leaf, out) {
+    const r = main.getBoundingClientRect(), l = leaf.getBoundingClientRect();
+    const top = Math.max(0, -r.top), seen = Math.max(1, Math.min(r.height - top, innerHeight - Math.max(0, r.top)));
+    const s = Math.max(leaf.offsetWidth / r.width, leaf.offsetHeight / seen);
+    const cw = leaf.offsetWidth / s, ch = leaf.offsetHeight / s, side = (r.width - cw) / 2;
+    const mx = r.width / 2, my = top + ch / 2, turned = parseFloat(getComputedStyle(leaf).rotate) || 0;
+    const cx = l.left + l.width / 2, cy = l.top + l.height / 2;
+    const back = `translate(${-mx}px, ${-my}px)`;
+    const small = { transform: `translate(${cx - r.left}px, ${cy - r.top}px) rotate(${turned}deg) scale(${s}) ${back}`, clipPath: `inset(${top}px ${side}px ${r.height - top - ch}px ${side}px)` };
+    const full = { transform: `translate(${mx}px, ${my}px) rotate(0deg) scale(1) ${back}`, clipPath: `inset(${top}px 0px ${r.height - top - seen}px 0px)` };
+    const leafSmall = { transform: 'translate(0px, 0px) scale(1)', rotate: `${turned}deg` };
+    const leafFull = { transform: `translate(${r.left + mx - cx}px, ${r.top + my - cy}px) scale(${1 / s})`, rotate: '0deg' };
+    const timing = { duration: FLY };
+    leaf.classList.add('leaf-up');
+    main.classList.add('sheets-fly');
+    return out
+      ? [play(main, [small, full], timing), play(leaf, [leafSmall, leafFull], timing), play(leaf, { opacity: [1, 0] }, { duration: FLY * 0.5, easing: 'ease-in' })]
+      : [play(main, [full, small], timing), play(leaf, [leafFull, leafSmall], timing), play(leaf, { opacity: [0, 1] }, { duration: FLY * 0.5, delay: FLY * 0.4, easing: 'ease-out' })];
+  }
+
+  function others(leaf, out) {
+    const list = leaves.filter((el) => el !== leaf).map((el, i) => {
+      const x = (el.offsetLeft - leaf.offsetLeft) * 0.12, y = (el.offsetTop - leaf.offsetTop) * 0.12;
+      const away = { opacity: 0, transform: `translate(${x}px, ${y}px) scale(0.96)` }, home = { opacity: 1, transform: 'none' };
+      return out ? play(el, [home, away], { duration: 200 }) : play(el, [away, home], { duration: 320, delay: 110 + i * 24 });
+    });
+    [...box.children].filter((el) => el !== grid).forEach((el) => list.push(play(el, { opacity: out ? [1, 0] : [0, 1] }, { duration: out ? 160 : 300, delay: out ? 0 : 160 })));
+    return list;
+  }
+
 })();

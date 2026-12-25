@@ -85,4 +85,34 @@
     return { out, fact: `${last(top[0].file_path)} is highest, ${top[0].risk_score.toFixed(2)}` };
   }
 
+  function archPic(w, h) {
+    const linked = (lastData.most_coupled_files || []).filter((f) => f.afferent + f.efferent > 0);
+    if (!linked.length) return { none: 'No imports between files of this repository were found.' };
+    const files = linked.sort((a, b) => b.afferent + b.efferent - a.afferent - a.efferent).slice(0, M.clamp(Math.floor(h / 15), 5, 16))
+      .sort((a, b) => b.afferent - a.afferent || b.efferent - a.efferent);
+    const mid = w >= 240 ? Math.min(150, w * 0.42) : 8, row = h / files.length;
+    const x0 = (w - mid) / 2, x1 = (w + mid) / 2;
+    const most = Math.max(...files.map((f) => Math.max(f.afferent, f.efferent)));
+    let lines = '', knots = '';
+    ['afferent', 'efferent'].forEach((side, s) => {
+      const total = files.reduce((sum, f) => sum + f[side], 0);
+      const unit = Math.max(1, total / 110);
+      const counts = files.map((f) => (f[side] ? Math.max(1, Math.round(f[side] / unit)) : 0));
+      const all = counts.reduce((a, b) => a + b, 0), pitch = Math.min(6, h / Math.max(1, all));
+      const near = s ? x1 : x0, far = s ? w : 0, half = (near + far) / 2;
+      let at = (h - all * pitch) / 2;
+      files.forEach((f, i) => {
+        const y = (i + 0.5) * row, knot = Math.max(1.5, row * 0.72 * f[side] / most);
+        for (let j = 0; j < counts[i]; j++, at += pitch) {
+          const yk = y + ((j + 0.5) / counts[i] - 0.5) * knot, ye = at + pitch / 2;
+          lines += `M${n1(near)} ${n1(yk)}C${n1(half)} ${n1(yk)} ${n1(half)} ${n1(ye)} ${n1(far)} ${n1(ye)}`;
+        }
+        if (counts[i]) knots += bar(s ? near : near - 3, y - knot / 2, 3, knot, '', 1);
+      });
+    });
+    const names = mid > 100 ? files.map((f, i) => `<text class="code" x="${n1(w / 2)}" y="${n1((i + 0.5) * row + 4)}" text-anchor="middle">${clip(last(f.file_path), mid - 16)}</text>`).join('') : '';
+    const rings = (lastData.cyclic_groups || []).length;
+    return { out: `<path class="strand" d="${lines}"/>${knots}${names}`, fact: `${words(lastData.dependency_edge_count, 'import')}, ${words(rings, 'circular group')}` };
+  }
+
 })();

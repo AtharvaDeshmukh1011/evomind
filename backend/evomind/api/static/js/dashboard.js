@@ -124,7 +124,11 @@ function changeView() {
 }
 window.addEventListener('hashchange', () => {
   closeMenu();
-  if (currentView() === shownView) return;
+  const pen = window.EvoPen;
+  const next = currentView();
+  if (next === shownView && !(pen && pen.covering())) return;
+  if (document.body.classList.contains('locked')) { changeView(); return; }
+  if (pen) { pen.sweep(changeView, { red: next === 'review' }); return; }
   if (!document.startViewTransition || calm()) { changeView(); return; }
   root.classList.toggle('swap-far', scrollY > 0);
   const swap = document.startViewTransition(changeView);

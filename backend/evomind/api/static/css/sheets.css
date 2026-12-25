@@ -11,3 +11,9 @@
 .sheets-name { grid-area: name; align-self: center; font-size: 15px; font-weight: 600; }
 .sheets-close { grid-area: close; align-self: center; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -11px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .sheets-close svg { width: 22px; height: 22px; }
+.sheets-tools { grid-area: tools; align-self: center; display: flex; }
+.sheets-tools .nav-item { justify-content: center; width: 44px; height: 44px; padding: 0; border-radius: 3px; color: var(--soft); }
+.sheets-tools .nav-item:hover { background: none; color: var(--ink); }
+.sheets-tools .nav-item svg { width: 17px; height: 17px; }
+.sheets-tools [data-of="soundNav"][aria-pressed="false"] .cross, .sheets-tools [data-of="soundNav"][aria-pressed="true"] .wave, .sheets-tools [data-of="motionToggle"][aria-pressed="false"] .play, .sheets-tools [data-of="motionToggle"][aria-pressed="true"] .pause { display: none; }
+

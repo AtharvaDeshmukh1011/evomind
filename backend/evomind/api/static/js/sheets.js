@@ -134,4 +134,26 @@
     return { out, fact: known ? `${name}, ROC-AUC ${auc.toFixed(3)}` : `${name} could not be measured` };
   }
 
+  function pullPic(w, h) {
+    const real = document.querySelector('#prResult .pr-table, #prResult .pr-unscored');
+    const scores = real ? [...document.querySelectorAll('#prResult .pr-table .pr-score')].map((el) => Number(el.textContent)).filter(Number.isFinite)
+      : lastData.top_risk_files.slice(0, 3).map((f) => f.risk_score);
+    const blank = real ? document.querySelectorAll('#prResult .pr-unscored li').length : 0;
+    const count = scores.length + blank;
+    if (!count) return { none: 'This analysis scored no files.' };
+    const base = h - 8, up = base - Math.min(46, h * 0.26), a = w * 0.05, b = w * 0.21;
+    const rise = (up - 20) / M.clamp(Math.max(0, ...scores) + 0.06, 0.66, 1);
+    const slot = Math.min(w * 0.2, w * 0.54 / count), thick = M.clamp(slot * 0.42, 1.4, 20), from = w / 2 - slot * (count - 1) / 2;
+    let out = `<path class="trunk" d="M0 ${n1(base)}H${n1(w)}"/><path class="branch" d="M${n1(a)} ${n1(base)}C${n1((a + b) / 2)} ${n1(base)} ${n1((a + b) / 2)} ${n1(up)} ${n1(b)} ${n1(up)}H${n1(w - b)}C${n1(w - (a + b) / 2)} ${n1(up)} ${n1(w - (a + b) / 2)} ${n1(base)} ${n1(w - a)} ${n1(base)}"/><circle cx="${n1(a)}" cy="${n1(base)}" r="4"/><circle cx="${n1(w - a)}" cy="${n1(base)}" r="4"/>`;
+    if (scores.length) out += `<path class="half" d="M0 ${n1(up - rise * HOT)}H${n1(w)}"/>`;
+    scores.forEach((v, i) => {
+      const x = from + slot * i, tall = Math.max(3, v * rise), hot = v >= HOT ? 'red' : '';
+      out += bar(x - thick / 2, up - tall, thick, tall, real ? hot : `outline ${hot}`, Math.min(3, thick / 2));
+      if (slot >= 27) out += `<text class="${hot}" x="${n1(x)}" y="${n1(up - tall - 7)}" text-anchor="middle">${v.toFixed(2)}</text>`;
+    });
+    for (let i = 0; i < blank; i++) out += `<circle class="hole" cx="${n1(from + slot * (scores.length + i))}" cy="${n1(up)}" r="${n1(M.clamp(slot * 0.3, 1.5, 5))}"/>`;
+    const high = scores.filter((v) => v >= HOT).length;
+    return { out, fact: real ? `${words(count, 'file')} changed, ${high} high risk` : count === 1 ? 'An example with the only file scored' : `An example with the ${count} riskiest files` };
+  }
+
 })();

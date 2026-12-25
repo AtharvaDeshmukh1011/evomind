@@ -71,4 +71,32 @@ window.EvoPen = (() => {
       return `${(x - ((by - ay) / len) * off).toFixed(1)} ${(y + ((bx - ax) / len) * off).toFixed(1)}`;
     }).join('L');
   }
+
+  function draw() {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'pen-sweep');
+    svg.setAttribute('aria-hidden', 'true');
+    document.body.append(svg);
+    const box = svg.getBoundingClientRect();
+    const w = box.width || innerWidth, h = box.height || innerHeight;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    const { width, pts } = knots(w, h);
+    const line = smooth(pts);
+    [
+      ['', 1, 0, 0],
+      ['', 0.62, 0.19, 0.09],
+      ['', 0.62, -0.19, 0.09],
+      ['pen-dry', 0.018, 0.2, 0.05],
+      ['pen-dry', 0.01, -0.1, 0.07],
+    ].forEach(([name, size, shift, wobble]) => {
+      const path = document.createElementNS(NS, 'path');
+      if (name) path.setAttribute('class', name);
+      path.setAttribute('pathLength', '1');
+      path.setAttribute('stroke-width', (width * size).toFixed(1));
+      path.setAttribute('d', trace(line, width * shift, width * wobble));
+      svg.append(path);
+    });
+    return svg;
+  }
 })();

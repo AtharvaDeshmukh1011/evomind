@@ -127,7 +127,7 @@ window.addEventListener('hashchange', () => {
   const pen = window.EvoPen;
   const next = currentView();
   if (next === shownView && !(pen && pen.covering())) return;
-  if (document.body.classList.contains('locked')) { changeView(); return; }
+  if (root.dataset.sheets === 'picking' || document.body.classList.contains('locked')) { changeView(); return; }
   if (pen) { pen.sweep(changeView, { red: next === 'review' }); return; }
   if (!document.startViewTransition || calm()) { changeView(); return; }
   root.classList.toggle('swap-far', scrollY > 0);

@@ -156,4 +156,23 @@
     return { out, fact: real ? `${words(count, 'file')} changed, ${high} high risk` : count === 1 ? 'An example with the only file scored' : `An example with the ${count} riskiest files` };
   }
 
+  function reviewPic(w, h) {
+    const marks = [...document.querySelectorAll('#reviewSieve .mark')].map((el) => ['rejected', 'unsure', 'unverified'].find((k) => el.classList.contains(k)) || 'confirmed');
+    if (!marks.length) return { none: document.querySelector('#reviewSieve .sieve-none') ? 'The AI found nothing to check.' : 'No AI review of this repository yet.' };
+    let pitch = Math.min(w / marks.length, h * 0.2);
+    if (pitch < 9) for (pitch = 9; pitch > 2 && Math.ceil(marks.length / Math.floor(w / pitch)) * pitch > h * 0.3;) pitch -= 0.5;
+    const cols = Math.max(1, Math.floor(w / pitch + 0.001)), step = w / Math.min(marks.length, cols);
+    const r = Math.max(1, pitch * 0.38), line = h * 0.62, piles = {};
+    let out = `<path class="half" d="M0 ${n1(line)}H${n1(w)}"/>`;
+    marks.forEach((kind, i) => {
+      const band = kind === 'confirmed' || kind === 'unverified' ? 'likely' : kind, key = `${band}${i % cols}`;
+      const level = piles[key] = (piles[key] || 0) + 1;
+      const floor = band === 'rejected' ? h * 0.3 : band === 'unsure' ? line - 1 : h - 1;
+      const look = { rejected: 'hole thin', unsure: 'mid', unverified: 'hole', confirmed: '' }[kind];
+      out += `<circle class="${look}" cx="${n1((i % cols + 0.5) * step)}" cy="${n1(floor - r - (level - 1) * pitch)}" r="${n1(r)}"/>`;
+    });
+    const likely = marks.filter((k) => k === 'confirmed' || k === 'unverified').length;
+    return { out, fact: `${likely} likely of ${words(marks.length, 'finding')}` };
+  }
+
 })();

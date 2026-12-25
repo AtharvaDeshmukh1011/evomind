@@ -46,4 +46,29 @@ window.EvoPen = (() => {
     }
     return { width, pts: pts.map(([u, v]) => [u * cos - v * sin, u * sin + v * cos]) };
   }
+
+  function smooth(pts) {
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      for (let s = 0; s < 10; s++) {
+        const t = s / 10;
+        out.push([0, 1].map((d) => 0.5 * (2 * p1[d] + (p2[d] - p0[d]) * t
+          + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * t * t
+          + (3 * p1[d] - p0[d] - 3 * p2[d] + p3[d]) * t * t * t)));
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+
+  function trace(line, shift, wobble) {
+    const phase = rand(0, 6);
+    return 'M' + line.map(([x, y], i) => {
+      const [ax, ay] = line[Math.max(0, i - 1)], [bx, by] = line[Math.min(line.length - 1, i + 1)];
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const off = shift + wobble * (Math.sin(i * 0.37 + phase) + Math.sin(i * 0.91 + phase * 2)) / 2;
+      return `${(x - ((by - ay) / len) * off).toFixed(1)} ${(y + ((bx - ax) / len) * off).toFixed(1)}`;
+    }).join('L');
+  }
 })();

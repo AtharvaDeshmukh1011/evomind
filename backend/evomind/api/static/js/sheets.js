@@ -203,4 +203,30 @@
     return { out, fact: `Riskiest files held ${past.total.bugs_top} of ${past.total.bugs} past bugs` };
   }
 
+  const PICS = { risk: rankPic, architecture: archPic, model: modelPic, 'pull-requests': pullPic, review: reviewPic, quality: qualityPic };
+
+  function draw() {
+    if (box.hidden || !lastData) return;
+    leaves.forEach((leaf) => {
+      const pic = leaf.querySelector('.leaf-pic'), w = pic.clientWidth, h = pic.clientHeight;
+      if (w < 20 || h < 20) return;
+      let made;
+      try { made = PICS[leaf.dataset.leaf](w, h); } catch (err) { console.warn(err); made = { none: '' }; }
+      pic.classList.toggle('leaf-blank', !made.out);
+      if (made.out) pic.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${made.out}</svg>`;
+      else pic.textContent = made.none;
+      leaf.querySelector('.leaf-fact').textContent = made.fact || '';
+    });
+  }
+
+  async function loadPast() {
+    if (past) return;
+    try {
+      const res = await fetch('/static/quality.json');
+      if (!res.ok) throw new Error();
+      past = await res.json();
+    } catch (_) { past = false; }
+    draw();
+  }
+
 })();

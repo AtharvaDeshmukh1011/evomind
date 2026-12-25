@@ -99,4 +99,57 @@ window.EvoPen = (() => {
     });
     return svg;
   }
+
+  function slide(svg, from, to, duration, easing) {
+    const moves = [...svg.children].map((path) => path.animate(
+      { strokeDashoffset: [from, to] },
+      { duration, easing, fill: 'forwards' },
+    ).finished);
+    return Promise.race([Promise.all(moves).catch(() => {}), wait(duration + 200)]);
+  }
+
+  const painted = () => Promise.race([
+    new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    wait(120),
+  ]);
+
+  async function run(job) {
+    const flush = () => {
+      if (cover === job) cover = null;
+      job.swaps.splice(0).forEach((swap) => { try { swap(); } catch (err) { setTimeout(() => { throw err; }); } });
+    };
+    try {
+      job.svg = draw();
+      job.svg.classList.toggle('red', job.red);
+      await slide(job.svg, 1, 0, COVER, 'cubic-bezier(0.45, 0.1, 0.6, 0.95)');
+      job.svg.classList.add('full');
+      flush();
+      await painted();
+      job.svg.classList.remove('full');
+      await slide(job.svg, 0, -1, REVEAL, 'cubic-bezier(0.4, 0.05, 0.55, 0.95)');
+    } catch (err) {
+      console.warn(err);
+    } finally {
+      if (job.svg) job.svg.remove();
+      flush();
+    }
+  }
+
+  function sweep(swap, { red = false } = {}) {
+    if (calm()) {
+      try { swap(); return Promise.resolve(); } catch (err) { return Promise.reject(err); }
+    }
+    if (cover) {
+      cover.swaps.push(swap);
+      cover.red = red;
+      if (cover.svg) cover.svg.classList.toggle('red', red);
+      return cover.done;
+    }
+    const job = { swaps: [swap], red, svg: null, done: null };
+    cover = job;
+    job.done = run(job);
+    return job.done;
+  }
+
+  return { sweep, covering: () => !!cover };
 })();

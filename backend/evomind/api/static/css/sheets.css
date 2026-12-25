@@ -1,0 +1,13 @@
+.shell .sheets-open { position: relative; flex: none; gap: 8px; color: var(--ink); }
+.shell .sheets-open::after { content: ""; position: absolute; inset: -6px -8px; }
+.shell .sheets-open svg { width: 17px; height: 17px; }
+
+.sheets-on .app, .sheets-on .to-top, .sheets-on .rk-overlay, .sheets-move .to-top { visibility: hidden; }
+.main.sheets-fly { transform-origin: 0 0; background: var(--ground); }
+
+.sheets { position: fixed; inset: 0; z-index: 55; display: grid; grid-template: "name tools close" 76px "grid grid grid" minmax(min-content, 1fr) / 1fr auto auto; gap: 0 12px; padding: 0 max(var(--gutter), (100vw - var(--page)) / 2); overflow: hidden auto; overscroll-behavior: contain; color: var(--ink); font-size: 14px; }
+.sheets-on .sheets { background: var(--ground); }
+.sheets-move .sheets { overflow: hidden; }
+.sheets-name { grid-area: name; align-self: center; font-size: 15px; font-weight: 600; }
+.sheets-close { grid-area: close; align-self: center; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -11px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.sheets-close svg { width: 22px; height: 22px; }
